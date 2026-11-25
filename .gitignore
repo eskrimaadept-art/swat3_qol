@@ -19,3 +19,6 @@ swat*.exe
 *.log
 *_trace.txt
 *.bmp
+
+# Offline ragdoll test output
+ragdoll/tests/out/
