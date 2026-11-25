@@ -1,5 +1,7 @@
-SWAT 3 ragdoll - version 0.5 (REBUILD TEST)
+SWAT 3 ragdoll - version 0.5.1 (REBUILD TEST)
 ============================================
+(0.5.1: the head can no longer spin around on the neck - it turns at most about as far as a
+ person can look over their shoulder.)
 The ragdoll rewritten from scratch after its source code was lost. A moment after a character
 dies, the death animation is replaced by physics: the body collapses under gravity and is stopped
 by floors, walls and furniture. Living characters are not touched.

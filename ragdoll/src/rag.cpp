@@ -12,6 +12,7 @@
 #include "vmath.h"
 
 #ifdef RAG_HARNESS
+float g_dbgTwist;
 int g_dbgOff;   // test switches: 1 = no joint limits, 2 = no self collision, 4 = no level, 8 = no shape matching
 #define DBG_OFF(bit) (g_dbgOff & (bit))
 #else
@@ -57,7 +58,7 @@ const float kLimitK = 0.5f;   // share of a joint-limit correction done per pass
 //                      forward, outward, backward, across the body
 const float kHipRange[4] = {115, 55, 25, 25};
 const float kShoulderRange[4] = {175, 175, 55, 110};
-const float kKneeMax = 150, kElbowMax = 150, kAnkleCone = 35, kWristCone = 75, kNeckCone = 55;
+const float kKneeMax = 150, kElbowMax = 150, kAnkleCone = 35, kWristCone = 75, kNeckCone = 55, kNeckTwist = 45;
 
 enum State { S_WAIT, S_SIM, S_REST, S_LYING, S_OFF };
 
@@ -201,7 +202,9 @@ void PointsFromWorld(Body* b, const Xf* w, V3* p) {
     auto W = [&](int k) -> const Xf& { return w[b->bi[k]]; };
     p[P_PELVIS] = W(B_PELVIS).t; p[P_SPINE1] = W(B_SPINE1).t; p[P_CHEST] = W(B_SPINE2).t; p[P_NECK] = W(B_NECK).t;
     const Xf& hd = W(B_HEAD);
-    p[P_HEAD] = hd.t; p[P_HTOP] = hd.t + Norm(hd.r[0]) * 7; p[P_HSIDE] = hd.t + Norm(hd.r[1], V3(0, 0, 1)) * 4;
+    // three head points that are not in a line, so the head's turn is always clear
+    V3 hx = Norm(hd.r[0]), hy = Norm(hd.r[1], V3(0, 0, 1)), hz = Norm(Cross(hx, hy), V3(1, 0, 0));
+    p[P_HEAD] = hd.t; p[P_HTOP] = hd.t + hx * 7 + hz * 2.5f; p[P_HSIDE] = hd.t + hx * 3 + hy * 5;
     for (auto& c : kChains) {
         p[c.pt[0]] = W(c.bone[0]).t; p[c.pt[1]] = W(c.bone[1]).t; p[c.pt[2]] = W(c.bone[2]).t;
         if (c.arm) p[c.pt[3]] = W(c.bone[2]).t + Norm(W(c.bone[2]).r[0]) * 6;
@@ -303,6 +306,22 @@ void JointLimits(Body* b) {
             V3 pv = b->p[P_NECK];
             const int moved[3] = {P_HEAD, P_HTOP, P_HSIDE};
             for (int i : moved) b->p[i] = pv + Rot(q, b->p[i] - pv);
+        }
+        // and turns left / right only so far: compare the side of the head with where it would be
+        // if the head had kept its starting turn relative to the body
+        V3 hu2 = Norm(b->p[P_HTOP] - b->p[P_HEAD], U);
+        V3 hu0 = Rot(b->torso.q, Norm(b->p0[P_HTOP] - b->p0[P_HEAD]));
+        V3 ref = Rot(Swing(hu0, hu2), Rot(b->torso.q, Norm(b->p0[P_HSIDE] - b->p0[P_HEAD])));
+        V3 side = b->p[P_HSIDE] - b->p[P_HEAD];
+        V3 sp = Norm(side - hu2 * Dot(side, hu2), ref), rp = Norm(ref - hu2 * Dot(ref, hu2), sp);
+        float tw = Atan2(Dot(Cross(rp, sp), hu2), Dot(rp, sp));
+        float tlim = kNeckTwist * kDeg;
+#ifdef RAG_HARNESS
+        g_dbgTwist = tw / kDeg;
+#endif
+        if (tw > tlim || tw < -tlim) {
+            float back = (tw > 0 ? tlim - tw : -tlim - tw) * kLimitK;
+            b->p[P_HSIDE] = b->p[P_HEAD] + Rot(AxisAngle(hu2, back), side);
         }
     }
     for (int ci = 0; ci < 4; ci++) {

@@ -246,6 +246,16 @@ static void Shoot(V3 from, V3 to, V3 woundOffset) {
 }
 
 void RagDebugPoints(void (*)(int, float, float, int, float));
+static float HeadTwist() {   // how far the head has turned on the neck since the start (degrees),
+    static V3 x0, y0; static bool have;   // not counting nodding or tilting
+    Xf l = g_bones[5].local;
+    V3 x = Norm(l.r[0]), y = Norm(l.r[1]);
+    if (!have) { x0 = x; y0 = y; have = true; return 0; }
+    V3 ref = Rot(Swing(x0, x), y0);
+    float d = Dot(Norm(ref - x * Dot(ref, x)), Norm(y - x * Dot(y, x)));
+    d = d > 1 ? 1 : d < -1 ? -1 : d;
+    return (float)acos(d) * 57.29578f;
+}
 static float MinBoneY() { float m = 1e9f; for (int i = 0; i < 37; i++) if (g_bones[i].world.t.y < m) m = g_bones[i].world.t.y; return m; }
 static float Stretch() {   // worst change of a bone's distance to its parent (should stay ~0)
     static float rest[37]; static bool have;
@@ -278,7 +288,8 @@ extern "C" int main(int argc, char** argv) {
     *(uint8_t*)(g_char + 0xdf0) = 4;    // dies now
     *(int*)(g_skel + 0x88) = 1;
     Print("scenario %d\n", scenario);
-    float worst = 0, lowest = 1e9f;
+    float worst = 0, lowest = 1e9f, twist = 0;
+    HeadTwist();
     int nFrames = scenario == 8 ? 165 * 14 : 60 * 14;
     for (int f = 0; f < nFrames; f++) {
         if (scenario == 1 && f == 25) Shoot(V3(0, 52, 200), V3(0, 52, -200), V3(0, 52, 0));
@@ -300,9 +311,10 @@ extern "C" int main(int argc, char** argv) {
                 RagDebugPoints([](int i, float y, float vy, int c, float d) { Print("   pt %d y %.2f vy %.1f n %d d %.2f\n", i, y, vy, c, d); });
             }
         }
+        { float t = HeadTwist(); if (t > twist) twist = t; if (argc > 4 && argv[4][0] == 't' && f % 4 == 0 && f < 160) { extern float g_dbgTwist; Print("f %d head turn %.0f (inside %.0f)\n", f, t, g_dbgTwist); } }
         float m = MinBoneY(); if (m < lowest) lowest = m;
     }
-    Print("worst bone stretch %.3f, lowest bone %.2f, traces %d\n", worst, lowest, g_traces);
+    Print("worst bone stretch %.3f, lowest bone %.2f, most head turn %.0f degrees, traces %d\n", worst, lowest, twist, g_traces);
     sys3(6, g_fd, 0, 0);
     return 0;
 }
