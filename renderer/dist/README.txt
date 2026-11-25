@@ -1,4 +1,5 @@
-SWAT 3 Direct3D 11 renderer 0.15.0 - REBUILD TEST (stage 2)
+SWAT 3 Direct3D 11 renderer 0.15.1 - REBUILD (stage 2)
+(0.15.1: smaller nametags - 12 pixels high at 1080p instead of 16.)
 ============================================================
 The rebuilt renderer (stage 1, tested in 0.14.9) plus the quality-of-life features, rewritten
 from scratch after their source code was lost:

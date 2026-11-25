@@ -108,8 +108,8 @@ void Draw() {
         for (auto& t : list) Log("nametag: %s at %d,%d (distance %.0f)", t.text, t.x, t.y, t.dist);
     }
     int ow, oh; be::GetOutputSize(&ow, &oh);
-    int h = g_qol.tagsTextSize > 0 ? g_qol.tagsTextSize : oh / 68;
-    if (h < 11) h = 11;
+    int h = g_qol.tagsTextSize > 0 ? g_qol.tagsTextSize : oh / 90;
+    if (h < 9) h = 9;
     for (auto& t : list) {
         int x, y; VirtToOut(t.x, t.y, &x, &y);
         OverlayText(t.text, t.color, h, x, y, 0);
