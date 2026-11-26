@@ -6,7 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define SWAT3D11_VERSION "0.16.0"
+#define SWAT3D11_VERSION "0.16.1"
 
 // ---- settings ---------------------------------------------------------------------------------
 struct Config {
@@ -22,7 +22,8 @@ struct Config {
     int smoothUI = 1;
     int ambientOcclusion = 0;              // soft shading where surfaces meet
     int aoStrength = 100;                  // percent
-    int aoRadius = 24;                     // game units (about inches)
+    int aoRadius = 32;                     // game units (about inches)
+    int aoView = 0;                        // 1 = show only the shading (to see what it does)
     // [Game]
     int gameFixes = 1;
     int allResolutions = 1;

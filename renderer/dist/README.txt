@@ -1,10 +1,14 @@
-SWAT 3 Direct3D 11 renderer 0.16.0 - TEST
+SWAT 3 Direct3D 11 renderer 0.16.1 - TEST
 =========================================
+0.16.1: the shading is about twice as strong and reaches a little further (AORadius 32), and
+AOViewOnly=1 shows only the shading as a grey picture so you can see exactly what it does.
+
 New: ambient occlusion - soft shadows where surfaces meet (room corners, under furniture, along
 the bottom of walls, around bodies). Settings in swat3d11.ini under [Display]:
   AmbientOcclusion=1   (0 = off, to compare)
   AOStrength=100       (percent: 50 = subtle, 150 = strong)
-  AORadius=24          (how far it reaches, in game units - about inches)
+  AORadius=32          (how far it reaches, in game units - about inches)
+  AOViewOnly=0         (1 = show only the shading, grey, to see what it does)
 It only shades the 3D world: menus, HUD, command menu and text are left alone.
 Not available with MSAA (it switches itself off and says so in swat3d11.log).
 

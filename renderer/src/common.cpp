@@ -111,6 +111,7 @@ void ConfigLoad() {
     if (c.aoStrength < 0) c.aoStrength = 0; if (c.aoStrength > 300) c.aoStrength = 300;
     c.aoRadius = IniInt("Display", "AORadius", c.aoRadius);
     if (c.aoRadius < 4) c.aoRadius = 4; if (c.aoRadius > 200) c.aoRadius = 200;
+    c.aoView = IniInt("Display", "AOViewOnly", 0);
     c.gameFixes = IniInt("Game", "Enabled", c.gameFixes);
     c.allResolutions = IniInt("Game", "InGameResolutions", c.allResolutions);
     IniStr("Game", "MissionResolution", "game", c.missionRes, sizeof(c.missionRes));

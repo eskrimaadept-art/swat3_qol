@@ -581,7 +581,8 @@ static bool LoadShaders() {
     Log("shaders ready (%s)", how);
     if (g_cfg.ambientOcclusion) {
         if (!g_compiled) Log("ambient occlusion: needs d3dcompiler_47.dll (and BuiltinShaders=0) - off");
-        else if (g_psAO) Log("ambient occlusion: on (strength %d%%, radius %d)", g_cfg.aoStrength, g_cfg.aoRadius);
+        else if (g_psAO) Log("ambient occlusion: on (strength %d%%, radius %d%s)", g_cfg.aoStrength, g_cfg.aoRadius,
+                             g_cfg.aoView ? ", SHOWING ONLY THE SHADING" : "");
     }
     return true;
 }
@@ -1125,7 +1126,7 @@ void ApplyAO() {
         r.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
         g_dev->CreateBlendState(&d, &mul);
     }
-    g_ctx->OMSetBlendState(mul, nullptr, 0xffffffff);
+    g_ctx->OMSetBlendState(g_cfg.aoView ? plain : mul, nullptr, 0xffffffff);   // view only: the shading replaces the picture
     ID3D11ShaderResourceView* s2[2] = {g_aoSRV, g_linSRV};
     g_ctx->PSSetShaderResources(0, 2, s2);
     g_ctx->PSSetShader(g_psAOApply, nullptr, 0);
