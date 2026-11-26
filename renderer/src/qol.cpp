@@ -97,6 +97,15 @@ bool HudSeenRecently() { return g_hudTick && GetTickCount() - g_hudTick < 500; }
 
 // Replaces "mov edx,[ecx]; call [edx+0x60]" in the game's HUD loop (ecx = HUD element)
 static void __fastcall HudDrawElement(void* elem) {
+    // the 3D world of this frame is finished: ambient occlusion goes on before the HUD
+    if (g_cfg.ambientOcclusion) {
+        uint8_t* r = QolRenderer();
+        if (r && Readable(r, 0x54)) {
+            float kx = *(float*)(r + 0x4c), ky = *(float*)(r + 0x50), cx = *(float*)(r + 0x44), cy = *(float*)(r + 0x48);
+            if (kx > 10 && kx < 1e5f && ky > 10 && ky < 1e5f && cx > 0 && cx < 1e5f && cy > 0 && cy < 1e5f) be::SetProjection(kx, ky, cx, cy);
+        }
+        be::ApplyAO();
+    }
     ctx::OnHudElement(elem);
     typedef void(__thiscall * DrawFn)(void*);
     ((DrawFn)(*(void***)elem)[0x60 / 4])(elem);

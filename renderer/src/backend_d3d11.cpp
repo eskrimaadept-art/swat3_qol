@@ -55,6 +55,16 @@ static ID3D11Buffer* g_vb; static UINT g_vbSize, g_vbPos;
 static ID3D11Buffer* g_ib; static UINT g_ibSize, g_ibPos;
 static void (*g_presentCb)();
 
+// ambient occlusion
+static bool g_compiled;                          // shaders compiled here (the built-in ones have no distance output)
+static bool g_aoOk;                              // everything for ambient occlusion is ready
+static ID3D11Texture2D* g_lin; static ID3D11RenderTargetView* g_linRTV; static ID3D11ShaderResourceView* g_linSRV;
+static ID3D11Texture2D* g_aoT; static ID3D11RenderTargetView* g_aoRTV; static ID3D11ShaderResourceView* g_aoSRV;
+static ID3D11VertexShader* g_vsFull; static ID3D11PixelShader* g_psAO; static ID3D11PixelShader* g_psAOApply;
+static ID3D11Buffer* g_aoCB;
+static bool g_aoDone, g_aoDepth;                 // this frame: applied / some solid 3D drawn
+static float g_proj[4];                          // focal x, y, centre x, y in game pixels (0 = unknown)
+
 struct Vtx { float x, y, z, w; uint32_t dif, spec; float u0, v0, u1, v1; };
 
 // ---- Direct3D 6 state as the game set it -------------------------------------------------------
@@ -96,7 +106,7 @@ template <class K, class V> struct Cache {
     void add(const K& k, V* v) { e.push({k, v}); }
     void clear() { for (auto& x : e) x.v->Release(); e.clear(); }
 };
-struct BlendKey { uint8_t on, src, dst, premul; };
+struct BlendKey { uint8_t on, src, dst, premul; };   // premul: 1 = premultiplied overlay, 2 = also write distance
 struct DepthKey { uint8_t en, write, func, pad; };
 struct RastKey { uint8_t cull, fill, pad[2]; int bias; };
 static Cache<BlendKey, ID3D11BlendState> g_blendCache;
@@ -130,12 +140,15 @@ static ID3D11BlendState* GetBlend(BlendKey k) {
     uint32_t src = k.src, dst = k.dst;
     if (src == D3DBLEND_BOTHSRCALPHA) { src = D3DBLEND_SRCALPHA; dst = D3DBLEND_INVSRCALPHA; }
     if (src == D3DBLEND_BOTHINVSRCALPHA) { src = D3DBLEND_INVSRCALPHA; dst = D3DBLEND_SRCALPHA; }
-    if (k.premul) { r.SrcBlend = D3D11_BLEND_ONE; r.DestBlend = D3D11_BLEND_INV_SRC_ALPHA; }
+    if (k.premul == 1) { r.SrcBlend = D3D11_BLEND_ONE; r.DestBlend = D3D11_BLEND_INV_SRC_ALPHA; }
     else { r.SrcBlend = MapBlend(src, false); r.DestBlend = MapBlend(dst, false); }
     r.BlendOp = D3D11_BLEND_OP_ADD;
     r.SrcBlendAlpha = D3D11_BLEND_ONE; r.DestBlendAlpha = D3D11_BLEND_ZERO; r.BlendOpAlpha = D3D11_BLEND_OP_ADD;
     // destination alpha stays 1 (the game never reads it back; 1999 cards had no alpha in 16-bit)
     r.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
+    // second target (distance, for ambient occlusion): only solid 3D drawing writes it
+    d.IndependentBlendEnable = TRUE;
+    d.RenderTarget[1].RenderTargetWriteMask = k.premul == 2 ? D3D11_COLOR_WRITE_ENABLE_RED : 0;
     ID3D11BlendState* s = nullptr;
     if (FAILED(g_dev->CreateBlendState(&d, &s))) { LogOnce("blendfail", "CreateBlendState failed (src %u dst %u)", k.src, k.dst); return nullptr; }
     g_blendCache.add(k, s);
@@ -191,7 +204,9 @@ static void ApplyViewport(double x, double y, double w, double h) {
 }
 
 static void Apply(const Pipe& p) {
-    BlendKey bk = {p.blend, p.src, p.dst, 0};
+    bool lin = g_aoOk && p.zenable && p.zwrite && !p.blend;
+    if (lin) g_aoDepth = true;
+    BlendKey bk = {p.blend, p.src, p.dst, (uint8_t)(lin ? 2 : 0)};
     g_ctx->OMSetBlendState(GetBlend(bk), nullptr, 0xffffffff);
     DepthKey dk = {p.zenable, p.zwrite, p.zfunc, 0};
     g_ctx->OMSetDepthStencilState(GetDepth(dk), 0);
@@ -370,7 +385,8 @@ static void BindGeometry() {
 }
 
 static void BindGameTarget() {
-    g_ctx->OMSetRenderTargets(1, &g_rtv, g_dsv);
+    if (g_aoOk) { ID3D11RenderTargetView* t[2] = {g_rtv, g_linRTV}; g_ctx->OMSetRenderTargets(2, t, g_dsv); }
+    else g_ctx->OMSetRenderTargets(1, &g_rtv, g_dsv);
 }
 
 // Draws a primitive list; fans become indexed triangle lists
@@ -432,6 +448,11 @@ static void ReleaseTargets() {
     if (g_dsv) { g_dsv->Release(); g_dsv = nullptr; }
     if (g_ds) { g_ds->Release(); g_ds = nullptr; }
     if (g_staging) { g_staging->Release(); g_staging = nullptr; }
+    ID3D11View** views[4] = {(ID3D11View**)&g_linRTV, (ID3D11View**)&g_linSRV, (ID3D11View**)&g_aoRTV, (ID3D11View**)&g_aoSRV};
+    for (auto v : views) if (*v) { (*v)->Release(); *v = nullptr; }
+    if (g_lin) { g_lin->Release(); g_lin = nullptr; }
+    if (g_aoT) { g_aoT->Release(); g_aoT = nullptr; }
+    g_aoOk = false;
     RingRelease();
 }
 
@@ -442,6 +463,24 @@ static void ComputeMapping() {
     g_rtW = (int)floor(g_vw * g_scale + 0.5); g_rtH = (int)floor(g_vh * g_scale + 0.5);
     if (g_rtW < 1) g_rtW = 1; if (g_rtH < 1) g_rtH = 1;
     g_offX = floor((g_outW - g_rtW) / 2.0); g_offY = floor((g_outH - g_rtH) / 2.0);
+}
+
+static void CreateAOTargets() {
+    g_aoOk = false;
+    if (!g_cfg.ambientOcclusion || !g_compiled || !g_psAO) return;
+    if (g_msaa > 1) { LogOnce("aomsaa", "ambient occlusion: not available with MSAA on - off"); return; }
+    D3D11_TEXTURE2D_DESC d = {};
+    d.Width = g_rtW; d.Height = g_rtH; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    d.Format = DXGI_FORMAT_R32_FLOAT;
+    if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &g_lin)) || FAILED(g_dev->CreateRenderTargetView(g_lin, nullptr, &g_linRTV)) ||
+        FAILED(g_dev->CreateShaderResourceView(g_lin, nullptr, &g_linSRV))) { Log("ambient occlusion: distance buffer failed - off"); return; }
+    d.Format = DXGI_FORMAT_R8_UNORM;
+    if (FAILED(g_dev->CreateTexture2D(&d, nullptr, &g_aoT)) || FAILED(g_dev->CreateRenderTargetView(g_aoT, nullptr, &g_aoRTV)) ||
+        FAILED(g_dev->CreateShaderResourceView(g_aoT, nullptr, &g_aoSRV))) { Log("ambient occlusion: buffer failed - off"); return; }
+    float zero[4] = {0, 0, 0, 0};
+    g_ctx->ClearRenderTargetView(g_linRTV, zero);
+    g_aoOk = true;
 }
 
 static bool CreateTargets() {
@@ -469,6 +508,7 @@ static bool CreateTargets() {
     hr = g_dev->CreateTexture2D(&z, nullptr, &g_ds);
     if (FAILED(hr)) { Log("depth buffer failed %08lx", hr); return false; }
     if (FAILED(g_dev->CreateDepthStencilView(g_ds, nullptr, &g_dsv))) { Log("depth view failed"); return false; }
+    CreateAOTargets();
     float black[4] = {0, 0, 0, 1};
     g_ctx->ClearRenderTargetView(g_rtv, black);
     g_ctx->ClearDepthStencilView(g_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1, 0);
@@ -500,6 +540,30 @@ static bool LoadShaders() {
                 vsCode = vsb->GetBufferPointer(); vsLen = vsb->GetBufferSize();
                 psCode = psb->GetBufferPointer(); psLen = psb->GetBufferSize();
                 how = "compiled with d3dcompiler_47";
+                g_compiled = true;
+            }
+            if (g_compiled && g_cfg.ambientOcclusion) {
+                const char* entry[3] = {"VSFull", "PSAO", "PSAOApply"};
+                const char* prof[3] = {"vs_4_0", "ps_4_0", "ps_4_0"};
+                ID3DBlob* b[3] = {};
+                bool ok = true;
+                for (int i = 0; i < 3 && ok; i++) {
+                    ID3DBlob* e2 = nullptr;
+                    if (FAILED(compile(kAOSrc, sizeof(kAOSrc) - 1, "swat3d11_ao", nullptr, nullptr, entry[i], prof[i], D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b[i], &e2))) {
+                        Log("ambient occlusion shader failed: %s", e2 ? (const char*)e2->GetBufferPointer() : "");
+                        ok = false;
+                    }
+                    if (e2) e2->Release();
+                }
+                if (ok && (FAILED(g_dev->CreateVertexShader(b[0]->GetBufferPointer(), b[0]->GetBufferSize(), nullptr, &g_vsFull)) ||
+                           FAILED(g_dev->CreatePixelShader(b[1]->GetBufferPointer(), b[1]->GetBufferSize(), nullptr, &g_psAO)) ||
+                           FAILED(g_dev->CreatePixelShader(b[2]->GetBufferPointer(), b[2]->GetBufferSize(), nullptr, &g_psAOApply)))) {
+                    Log("ambient occlusion shaders could not be created"); g_psAO = nullptr;
+                }
+                for (auto x : b) if (x) x->Release();
+                if (!ok) g_psAO = nullptr;
+                D3D11_BUFFER_DESC cbd = {32, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+                if (g_psAO && FAILED(g_dev->CreateBuffer(&cbd, nullptr, &g_aoCB))) g_psAO = nullptr;
             }
         }
     }
@@ -515,6 +579,10 @@ static bool LoadShaders() {
     if (vsb) vsb->Release(); if (psb) psb->Release();
     if (FAILED(h1) || FAILED(h2) || FAILED(h3)) { Log("shader creation failed (%s): %08lx %08lx %08lx", how, h1, h2, h3); return false; }
     Log("shaders ready (%s)", how);
+    if (g_cfg.ambientOcclusion) {
+        if (!g_compiled) Log("ambient occlusion: needs d3dcompiler_47.dll (and BuiltinShaders=0) - off");
+        else if (g_psAO) Log("ambient occlusion: on (strength %d%%, radius %d)", g_cfg.aoStrength, g_cfg.aoRadius);
+    }
     return true;
 }
 
@@ -826,6 +894,7 @@ void Clear(uint32_t count, const D3DRECT* rects, uint32_t flags, uint32_t color,
             }
             UINT df = ((flags & D3DCLEAR_ZBUFFER) ? D3D11_CLEAR_DEPTH : 0) | ((flags & D3DCLEAR_STENCIL) ? D3D11_CLEAR_STENCIL : 0);
             if (df) g_ctx->ClearDepthStencilView(g_dsv, df, z < 0 ? 0 : z > 1 ? 1 : z, (UINT8)stencil);
+            if ((flags & D3DCLEAR_ZBUFFER) && g_aoOk) { float zero[4] = {0, 0, 0, 0}; g_ctx->ClearRenderTargetView(g_linRTV, zero); }
             g_rtDirty = true; g_gen++;
         } else if (r.x2 > r.x1 && r.y2 > r.y1) ClearRect(r, flags, color, z);
     }
@@ -1004,7 +1073,87 @@ void Present() {
     HRESULT hr = g_swap->Present(g_cfg.vsync ? 1 : 0, 0);
     if (FAILED(hr)) LogOnce("presentfail", "Present failed %08lx (reason %08lx)", hr, g_dev->GetDeviceRemovedReason());
     ResizeIfNeeded();
+    g_aoDone = false; g_aoDepth = false;
     BindGameTarget();
+}
+
+// ---- ambient occlusion -------------------------------------------------------------------------
+void SetProjection(float fx, float fy, float cx, float cy) {
+    LOCKED;
+    g_proj[0] = fx; g_proj[1] = fy; g_proj[2] = cx; g_proj[3] = cy;
+}
+
+// Called once the 3D world of a frame is drawn, before the HUD
+void ApplyAO() {
+    LOCKED;
+    if (!g_ready || !g_aoOk || g_aoDone || !g_aoDepth || !(g_proj[0] > 1) || !(g_proj[1] > 1)) return;
+    g_aoDone = true;
+    float cb[8] = {(float)(g_proj[0] * g_scale), (float)(g_proj[1] * g_scale), (float)(g_proj[2] * g_scale), (float)(g_proj[3] * g_scale),
+                   (float)g_cfg.aoRadius, g_cfg.aoStrength / 100.f, (float)g_rtW, (float)g_rtH};
+    g_ctx->UpdateSubresource(g_aoCB, 0, nullptr, cb, 0, 0);
+    D3D11_VIEWPORT v = {0, 0, (float)g_rtW, (float)g_rtH, 0, 1};
+    g_ctx->RSSetViewports(1, &v);
+    RastKey rk = {D3DCULL_NONE, D3DFILL_SOLID, {0, 0}, 0};
+    g_ctx->RSSetState(GetRast(rk));
+    DepthKey dk = {0, 0, D3DCMP_ALWAYS, 0};
+    g_ctx->OMSetDepthStencilState(GetDepth(dk), 0);
+    g_ctx->IASetInputLayout(nullptr);
+    g_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    g_ctx->VSSetShader(g_vsFull, nullptr, 0);
+    g_ctx->PSSetConstantBuffers(0, 1, &g_aoCB);
+    ID3D11ShaderResourceView* none[2] = {};
+    // 1: occlusion per pixel
+    g_ctx->OMSetRenderTargets(1, &g_aoRTV, nullptr);
+    BlendKey off = {0, D3DBLEND_ONE, D3DBLEND_ZERO, 0};
+    static ID3D11BlendState* plain = nullptr;
+    if (!plain) { D3D11_BLEND_DESC d = {}; d.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL; g_dev->CreateBlendState(&d, &plain); }
+    (void)off;
+    g_ctx->OMSetBlendState(plain, nullptr, 0xffffffff);
+    ID3D11ShaderResourceView* s1[2] = {g_linSRV, nullptr};
+    g_ctx->PSSetShaderResources(0, 2, s1);
+    g_ctx->PSSetShader(g_psAO, nullptr, 0);
+    g_ctx->Draw(3, 0);
+    // 2: smoothed, multiplied into the picture
+    g_ctx->PSSetShaderResources(0, 2, none);
+    g_ctx->OMSetRenderTargets(1, &g_rtv, nullptr);
+    static ID3D11BlendState* mul = nullptr;
+    if (!mul) {
+        D3D11_BLEND_DESC d = {};
+        D3D11_RENDER_TARGET_BLEND_DESC& r = d.RenderTarget[0];
+        r.BlendEnable = TRUE; r.SrcBlend = D3D11_BLEND_ZERO; r.DestBlend = D3D11_BLEND_SRC_COLOR; r.BlendOp = D3D11_BLEND_OP_ADD;
+        r.SrcBlendAlpha = D3D11_BLEND_ZERO; r.DestBlendAlpha = D3D11_BLEND_ONE; r.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        r.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_RED | D3D11_COLOR_WRITE_ENABLE_GREEN | D3D11_COLOR_WRITE_ENABLE_BLUE;
+        g_dev->CreateBlendState(&d, &mul);
+    }
+    g_ctx->OMSetBlendState(mul, nullptr, 0xffffffff);
+    ID3D11ShaderResourceView* s2[2] = {g_aoSRV, g_linSRV};
+    g_ctx->PSSetShaderResources(0, 2, s2);
+    g_ctx->PSSetShader(g_psAOApply, nullptr, 0);
+    g_ctx->Draw(3, 0);
+    g_ctx->PSSetShaderResources(0, 2, none);
+    g_cbValid = false;
+    g_rtDirty = true; g_gen++;
+    BindGameTarget();
+    static bool logged;
+    static int samples;
+    static DWORD lastSample;
+    if (!logged || (samples < 4 && GetTickCount() - lastSample > 15000)) {
+        // what the distances look like (world units): the screen centre, read back once in a while
+        logged = true; samples++; lastSample = GetTickCount();
+        float dist = -1;
+        D3D11_TEXTURE2D_DESC d = {};
+        d.Width = d.Height = 1; d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_R32_FLOAT; d.SampleDesc.Count = 1;
+        d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ID3D11Texture2D* st = nullptr;
+        if (SUCCEEDED(g_dev->CreateTexture2D(&d, nullptr, &st))) {
+            D3D11_BOX b = {(UINT)(g_rtW / 2), (UINT)(g_rtH / 2), 0, (UINT)(g_rtW / 2 + 1), (UINT)(g_rtH / 2 + 1), 1};
+            g_ctx->CopySubresourceRegion(st, 0, 0, 0, 0, g_lin, 0, &b);
+            D3D11_MAPPED_SUBRESOURCE m;
+            if (SUCCEEDED(g_ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) { dist = *(float*)m.pData; g_ctx->Unmap(st, 0); }
+            st->Release();
+        }
+        Log("ambient occlusion: drawn (focal length %.0f, %dx%d, distance at the crosshair %.0f)", g_proj[0], g_rtW, g_rtH, dist);
+    }
 }
 
 void TraceState() {

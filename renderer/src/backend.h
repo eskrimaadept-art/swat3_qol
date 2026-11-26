@@ -50,4 +50,8 @@ void OverlayAdd(Tex* t, int x, int y, int w, int h);
 void SetPresentCallback(void (*fn)());
 void TraceState();
 
+// ambient occlusion (soft shading where surfaces meet), applied between the 3D world and the HUD
+void SetProjection(float fx, float fy, float cx, float cy);   // the game's projection, game pixels
+void ApplyAO();
+
 }  // namespace be

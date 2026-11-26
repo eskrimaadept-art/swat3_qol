@@ -20,7 +20,9 @@ SamplerState g_smp0 : register(s0);
 SamplerState g_smp1 : register(s1);
 
 struct VSIn  { float4 pos : POSITION; float4 dif : COLOR0; float4 spec : COLOR1; float2 uv0 : TEXCOORD0; float2 uv1 : TEXCOORD1; };
-struct VSOut { float4 pos : SV_Position; float4 dif : COLOR0; float4 spec : COLOR1; float2 uv0 : TEXCOORD0; float2 uv1 : TEXCOORD1; };
+struct VSOut { float4 pos : SV_Position; float4 dif : COLOR0; float4 spec : COLOR1; float2 uv0 : TEXCOORD0; float2 uv1 : TEXCOORD1; float lin : TEXCOORD2; };
+// second output: distance from the camera (for ambient occlusion); written only by solid 3D drawing
+struct PSOut { float4 c : SV_Target0; float lin : SV_Target1; };
 
 // Vertices arrive in DirectX 6 screen space: x, y in pixels (pixel centres on integers), z the
 // depth value, w the reciprocal of the homogeneous w.
@@ -40,6 +42,7 @@ VSOut VSMain(VSIn i) {
     o.spec = i.spec;
     o.uv0 = i.uv0;
     o.uv1 = i.uv1;
+    o.lin = w;            // interpolated in perspective, this is the true distance at each pixel
     return o;
 }
 
@@ -88,7 +91,7 @@ float2 SharpUV(Texture2D t, float2 uv, float k) {
     return (fl + f) / size;
 }
 
-float4 PSMain(VSOut i) : SV_Target {
+PSOut PSMain(VSOut i) {
     float2 c0 = i.uv0;
     if (g_s0b.z == 1) c0 = i.uv1;
     float2 c1 = i.uv1;
@@ -139,6 +142,85 @@ float4 PSMain(VSOut i) : SV_Target {
         else if (fm == 4) f = (g_fogParams.y - d) / max(g_fogParams.y - g_fogParams.x, 0.000001);
         cur.rgb = lerp(g_fogColor.rgb, cur.rgb, saturate(f));
     }
-    return cur;
+    PSOut o;
+    o.c = cur;
+    o.lin = i.lin;
+    return o;
+}
+)HLSL";
+
+// Ambient occlusion: soft shading where surfaces meet (corners, under furniture, around bodies).
+// Works only from what is on screen: the distance of every pixel from the camera (written by
+// the solid 3D drawing) and the game's projection give each pixel's position in the room.
+static const char kAOSrc[] = R"HLSL(
+cbuffer AO : register(b0) {
+    float4 g_proj;   // focal length x, y and centre x, y, in render-target pixels
+    float4 g_par;    // radius (world units), strength, render-target width, height
+};
+Texture2D<float> g_t0 : register(t0);
+Texture2D<float> g_t1 : register(t1);
+
+float4 VSFull(uint id : SV_VertexID) : SV_Position {
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2, -2) + float2(-1, 1), 0, 1);
+}
+
+float3 ViewPos(float2 p, float d) { return float3((p.x - g_proj.z) / g_proj.x * d, (g_proj.w - p.y) / g_proj.y * d, d); }
+float Lin(int2 p) {
+    if (p.x < 0 || p.y < 0 || p.x >= (int)g_par.z || p.y >= (int)g_par.w) return 0;
+    return g_t0.Load(int3(p, 0));
+}
+
+float PSAO(float4 sp : SV_Position) : SV_Target {
+    int2 ip = int2(sp.xy);
+    float d = Lin(ip);
+    if (d <= 0.5) return 1;
+    float2 c = float2(ip) + 0.5;
+    float3 P = ViewPos(c, d);
+    float dl = Lin(ip + int2(-1, 0)), dr = Lin(ip + int2(1, 0)), du = Lin(ip + int2(0, -1)), dd = Lin(ip + int2(0, 1));
+    // surface direction from the neighbour on the same surface (the nearer one in distance)
+    float3 ex = (abs(dl - d) < abs(dr - d) && dl > 0.5) ? P - ViewPos(c + float2(-1, 0), dl) : ViewPos(c + float2(1, 0), dr) - P;
+    float3 ey = (abs(du - d) < abs(dd - d) && du > 0.5) ? P - ViewPos(c + float2(0, -1), du) : ViewPos(c + float2(0, 1), dd) - P;
+    float3 N = cross(ex, ey);
+    if (dot(N, N) < 1e-12) return 1;
+    N = normalize(N);
+    if (dot(N, P) > 0) N = -N;               // facing the camera
+    float rad = g_par.x;
+    float rpx = min(rad * g_proj.x / d, g_par.z * 0.12);
+    if (rpx < 2) return 1;
+    float noise = frac(52.9829189 * frac(dot(sp.xy, float2(0.06711056, 0.00583715))));
+    float sum = 0;
+    const int K = 12;
+    [unroll] for (int k = 0; k < K; k++) {
+        float t = (k + 0.5) / K;
+        float a = (k + noise) * 2.39996323 + noise * 6.2831853;
+        float2 q = c + float2(cos(a), sin(a)) * (sqrt(t) * rpx);
+        float dq = Lin(int2(q));
+        if (dq <= 0.5) continue;
+        float3 v = ViewPos(floor(q) + 0.5, dq) - P;
+        float vv = dot(v, v);
+        float fall = saturate(1 - vv / (rad * rad));
+        sum += fall * max(0, dot(v, N) * rsqrt(vv + 1e-4) - 0.15);
+    }
+    return saturate(1 - g_par.y * 1.6 * sum / K);
+}
+
+// Smooths the speckle of PSAO without spreading it across edges, then darkens the picture by it
+float4 PSAOApply(float4 sp : SV_Position) : SV_Target {
+    int2 ip = int2(sp.xy);
+    float d = g_t1.Load(int3(ip, 0));
+    if (d <= 0.5) return 1;
+    float sum = 0, wsum = 0;
+    [unroll] for (int y = -2; y <= 1; y++)
+        [unroll] for (int x = -2; x <= 1; x++) {
+            int2 q = ip + int2(x, y);
+            q = clamp(q, int2(0, 0), int2(g_par.z - 1, g_par.w - 1));
+            float dq = g_t1.Load(int3(q, 0));
+            float w = dq > 0.5 ? saturate(1 - abs(dq - d) / (0.05 * d + 1)) : 0;
+            sum += g_t0.Load(int3(q, 0)) * w;
+            wsum += w;
+        }
+    float ao = wsum > 0 ? sum / wsum : 1;
+    return float4(ao, ao, ao, 1);
 }
 )HLSL";

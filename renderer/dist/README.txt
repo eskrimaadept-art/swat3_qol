@@ -1,3 +1,23 @@
+SWAT 3 Direct3D 11 renderer 0.16.0 - TEST
+=========================================
+New: ambient occlusion - soft shadows where surfaces meet (room corners, under furniture, along
+the bottom of walls, around bodies). Settings in swat3d11.ini under [Display]:
+  AmbientOcclusion=1   (0 = off, to compare)
+  AOStrength=100       (percent: 50 = subtle, 150 = strong)
+  AORadius=24          (how far it reaches, in game units - about inches)
+It only shades the 3D world: menus, HUD, command menu and text are left alone.
+Not available with MSAA (it switches itself off and says so in swat3d11.log).
+
+What to test
+  - Play a mission with it on and off and compare corners, furniture, doorways, bodies.
+  - Look for dark smudges or halos where there should be none (e.g. around your weapon, on
+    distant walls, along the edge of the screen).
+  - Check the frame rate in the log ("perf:" lines) against 0.15.1.
+  - Send swat3d11.log: it has lines starting with "ambient occlusion:" that tell me how the
+    game's distances look.
+
+Everything else is the same as 0.15.1:
+
 SWAT 3 Direct3D 11 renderer 0.15.1 - REBUILD (stage 2)
 (0.15.1: smaller nametags - 12 pixels high at 1080p instead of 16.)
 ============================================================
