@@ -1,7 +1,13 @@
-SWAT 3 ragdoll - version 0.5.1 (REBUILD TEST)
-============================================
-(0.5.1: the head can no longer spin around on the neck - it turns at most about as far as a
- person can look over their shoulder.)
+SWAT 3 ragdoll - version 0.6 (TEST)
+===================================
+New in 0.6: the dying stumble. Someone killed while standing no longer just goes limp: for about
+a second they try to stay on their feet - their knees sag, a hit makes them stagger away from the
+shot and take a step or two to catch themselves - and then they give way and fall. Set
+Stumble=0 in swat3ragdoll.ini to switch it off, 0.5 for a short one, 2.0 for a long struggle.
+Physics now takes over sooner (Delay=0.15), since the game's own death animations are bland.
+
+Also: the head can no longer flip round when it hits a wall or the floor.
+
 The ragdoll rewritten from scratch after its source code was lost. A moment after a character
 dies, the death animation is replaced by physics: the body collapses under gravity and is stopped
 by floors, walls and furniture. Living characters are not touched.

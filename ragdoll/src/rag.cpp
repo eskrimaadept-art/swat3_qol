@@ -13,6 +13,7 @@
 
 #ifdef RAG_HARNESS
 float g_dbgTwist;
+void HarnessPrint(const char*, float, float);
 int g_dbgOff;   // test switches: 1 = no joint limits, 2 = no self collision, 4 = no level, 8 = no shape matching
 #define DBG_OFF(bit) (g_dbgOff & (bit))
 #else
@@ -38,7 +39,7 @@ enum Pt { P_PELVIS, P_SPINE1, P_CHEST, P_NECK, P_HEAD, P_HTOP, P_HSIDE,
           P_LHIP, P_LKN, P_LAN, P_LTOE, P_RHIP, P_RKN, P_RAN, P_RTOE, NP };
 const float kMass[NP] = {12, 8, 10, 3, 4, 1.5f, 1.5f, 3, 2, 1.2f, 0.5f, 3, 2, 1.2f, 0.5f, 4, 5, 2.5f, 0.8f, 4, 5, 2.5f, 0.8f};
 const float kSelfR[NP] = {6, 6, 6.5f, 3.5f, 4.5f, 3.5f, 3, 3.5f, 2.5f, 2, 1.8f, 3.5f, 2.5f, 2, 1.8f, 4, 3.5f, 2.5f, 2, 4, 3.5f, 2.5f, 2};
-const float kWorldR[NP] = {5, 4.5f, 5, 3, 3.5f, 3, 3, 3, 2, 1.8f, 1.2f, 3, 2, 1.8f, 1.2f, 4, 2.5f, 2, 1.2f, 4, 2.5f, 2, 1.2f};
+const float kWorldR[NP] = {5, 4.5f, 5, 3, 3.5f, 2.5f, 1, 3, 2, 1.8f, 1.2f, 3, 2, 1.8f, 1.2f, 4, 2.5f, 2, 1.2f, 4, 2.5f, 2, 1.2f};
 const int kGroup[NP] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 2, 2, 2, 0, 3, 3, 3, 0, 4, 4, 4};
 const int kTorsoPts[8] = {P_PELVIS, P_SPINE1, P_CHEST, P_NECK, P_LSH, P_RSH, P_LHIP, P_RHIP};
 const int kHeadPts[4] = {P_NECK, P_HEAD, P_HTOP, P_HSIDE};
@@ -98,6 +99,10 @@ struct Body {
     V3 planeN[NP]; float planeD[NP];   // surface a point rests against: n.p >= d
     float planeFull[NP];               // where d is heading (surface + the point's radius)
     float simTime, stillTime;
+    // dying stumble: for a moment the body tries to stay up and steps to catch itself
+    float muscleTime;              // how long the muscles last (0 = none)
+    float legLen0[2];              // hip to ankle at the start (standing legs)
+    int stepFoot; float stepT; V3 stepFrom, stepTo; int steps;
     V3 snap[NP]; float snapTime; int stillCount;   // resting test: compare with a quarter second ago
     V3 startPelvis; float startHips;
 };
@@ -204,7 +209,7 @@ void PointsFromWorld(Body* b, const Xf* w, V3* p) {
     const Xf& hd = W(B_HEAD);
     // three head points that are not in a line, so the head's turn is always clear
     V3 hx = Norm(hd.r[0]), hy = Norm(hd.r[1], V3(0, 0, 1)), hz = Norm(Cross(hx, hy), V3(1, 0, 0));
-    p[P_HEAD] = hd.t; p[P_HTOP] = hd.t + hx * 7 + hz * 2.5f; p[P_HSIDE] = hd.t + hx * 3 + hy * 5;
+    p[P_HEAD] = hd.t; p[P_HTOP] = hd.t + hx * 7 + hz * 2.5f; p[P_HSIDE] = hd.t + hx * 3 + hy * 3.5f;
     for (auto& c : kChains) {
         p[c.pt[0]] = W(c.bone[0]).t; p[c.pt[1]] = W(c.bone[1]).t; p[c.pt[2]] = W(c.bone[2]).t;
         if (c.arm) p[c.pt[3]] = W(c.bone[2]).t + Norm(W(c.bone[2]).r[0]) * 6;
@@ -247,6 +252,10 @@ void ShapeMatch(Body* b, Cluster& c) {
         if (w < 1e-7f) break;
         q = Normalize(Mul(AxisAngle(om * (1.0f / w), w), q));
     }
+    // never turn by more than a little per pass: a squashed shape can otherwise fit "flipped over"
+    Q dq = Mul(q, Conj(c.q));
+    float dang = 2 * Atan2(Sqrt(dq.x * dq.x + dq.y * dq.y + dq.z * dq.z), dq.w < 0 ? -dq.w : dq.w);
+    if (dang > 0.1f) q = Normalize(Mul(Partial(dq, 0.1f / dang), c.q));
     c.q = q; c.com = com;
     for (int i = 0; i < c.n; i++) b->p[c.idx[i]] = com + Rot(q, c.rest[i]);
 }
@@ -416,6 +425,11 @@ void FixStartPenetration(Body* b) {
     b->p[P_CHEST] = c;
 }
 
+float Muscle(Body* b) {   // 1 at the start, fading to 0
+    if (b->muscleTime <= 0 || b->simTime >= b->muscleTime) return 0;
+    float t = 1 - b->simTime / b->muscleTime;
+    return t * t;
+}
 void ApplyHit(Body* b, const Hit& h) {
     float best = 0;
     float w[NP];
@@ -431,6 +445,9 @@ void ApplyHit(Body* b, const Hit& h) {
     }
     float push = 60 * g_rc.bulletPush;
     for (int i = 0; i < NP; i++) if (w[i] > 0) b->v[i] += h.dir * (push * w[i]);
+    // while still on its feet, a hit makes the whole body stagger
+    float m = Muscle(b);
+    if (m > 0) { V3 st = h.dir; st.y = 0; for (int i = 0; i < NP; i++) b->v[i] += st * (35 * g_rc.bulletPush * m); }
 }
 
 bool Activate(Body* b, bool byHit) {
@@ -528,17 +545,28 @@ bool Activate(Body* b, bool byHit) {
     b->simTime = 0; b->stillTime = 0; b->stillCount = 0; b->snapTime = 0;
     for (int i = 0; i < NP; i++) b->snap[i] = b->p[i];
     b->startPelvis = b->p[P_PELVIS]; b->startHips = hips;
+    // standing when it died: the muscles try to keep it up for a moment
+    b->muscleTime = 0; b->stepFoot = -1; b->steps = 0;
+    if (g_rc.stumble > 0 && !byHit && hips > 25 && b->up0.y > 0.6f) {
+        b->muscleTime = 0.9f * g_rc.stumble;
+        for (int leg = 0; leg < 2; leg++) b->legLen0[leg] = Len(b->p[kChains[2 + leg].pt[0]] - b->p[kChains[2 + leg].pt[2]]);
+    }
     b->state = S_SIM;
     QueryPerformanceCounter(&b->lastQpc);
-    Log("'%s': ragdoll started (hips %.0f above the floor%s; skeleton check %.4f)", b->name, hips,
-        byHit ? ", shot while lying" : "", err);
+    Log("'%s': ragdoll started (hips %.0f above the floor%s%s; skeleton check %.4f)", b->name, hips,
+        byHit ? ", shot while lying" : "", b->muscleTime > 0 ? ", stumbling" : "", err);
     return true;
 }
 
 // Find the surface each point would run into on its way from where it was (outside) to where
 // it is heading; remembered as a plane the point must stay in front of.
+// The point on the side of the head only fixes which way the head faces; the head's centre and top
+// meet walls and floors. (Pushing the side point would twist the head round against the neck.)
+inline bool Collides(int i) { return i != P_HSIDE; }
+
 void FindContacts(Body* b, const V3* old) {
     for (int i = 0; i < NP; i++) {
+        if (!Collides(i)) { b->contact[i] = false; continue; }
         if (b->contact[i]) {
             if (Dot(b->planeN[i], old[i]) - b->planeFull[i] > 1.5f) b->contact[i] = false;   // moved away
             else b->planeD[i] = Fmin(b->planeFull[i], b->planeD[i] + 0.25f);                // ease out of the surface
@@ -567,6 +595,118 @@ void KeepOut(Body* b) {
     }
 }
 
+V3 CentreOfMass(Body* b) {
+    V3 c; float m = 0;
+    for (int i = 0; i < NP; i++) { c += b->p[i] * kMass[i]; m += kMass[i]; }
+    return c * (1.0f / m);
+}
+V3 ComVelocity(Body* b) {
+    V3 c; float m = 0;
+    for (int i = 0; i < NP; i++) { c += b->v[i] * kMass[i]; m += kMass[i]; }
+    return c * (1.0f / m);
+}
+
+// Once per small step: when the body leans past its feet, a foot steps under it
+void PlanStep(Body* b, float h) {
+    float s = Muscle(b);
+    if (b->stepFoot >= 0) {
+        b->stepT += h / 0.22f;
+        if (b->stepT >= 1) { b->stepFoot = -1; b->steps++; }
+        return;
+    }
+    if (s < 0.3f || b->steps >= 3) return;
+    V3 com = CentreOfMass(b), vel = ComVelocity(b);
+    V3 la = b->p[P_LAN], ra = b->p[P_RAN];
+    if (!b->contact[P_LAN] && !b->contact[P_RAN]) return;     // not standing on anything
+    V3 mid = (la + ra) * 0.5f;
+    V3 lean = com + vel * 0.15f - mid; lean.y = 0;
+    float l = Len(lean);
+    if (l < 7) return;
+    V3 dir = lean * (1.0f / l);
+    // the foot further behind the lean moves
+    int foot = Dot(la - mid, dir) < Dot(ra - mid, dir) ? 0 : 1;
+    V3 from = foot == 0 ? la : ra;
+    V3 shift = dir * (l + 4);
+    float sl = Len(shift); if (sl > 22) shift = shift * (22 / sl);
+    b->stepFoot = foot; b->stepT = 0; b->stepFrom = from; b->stepTo = from + shift;
+}
+
+// Inside the constraint passes: legs hold the body up, the torso tries to stay upright, limbs keep
+// their pose, and a stepping foot moves along its path. All of it fades out over about a second.
+void Muscles(Body* b) {
+    float s = Muscle(b);
+    if (s <= 0) return;
+    // limbs keep their starting pose relative to the torso (arms only a little)
+    for (int ci = 0; ci < 4; ci++) {
+        const Chain& c = kChains[ci];
+        float w = (c.arm ? 0.02f : 0.04f) * s;
+        for (int k = 1; k < 4; k++) {
+            int i = c.pt[k];
+            if (!c.arm && b->stepFoot == ci - 2 && k >= 2) continue;
+            V3 target = b->torso.com + Rot(b->torso.q, b->p0[i] - b->torso.com0);
+            b->p[i] += (target - b->p[i]) * w;
+        }
+    }
+    // legs push the hips up to their standing length
+    for (int leg = 0; leg < 2; leg++) {
+        const Chain& c = kChains[2 + leg];
+        if (b->stepFoot == leg) continue;
+        V3 d = b->p[c.pt[0]] - b->p[c.pt[2]];
+        float l = Len(d);
+        float want = b->legLen0[leg] * (0.85f + 0.15f * s);   // knees give way as the strength goes
+        if (l < 1e-3f || l >= want) continue;
+        V3 push = d * ((want - l) / l * 0.3f * s);
+        b->p[c.pt[0]] += push * 0.7f;            // the hip rises...
+        b->p[c.pt[2]] -= push * 0.3f;            // ...and the foot presses down (the floor holds it)
+    }
+    // the torso leans back towards upright, turning about the hips
+    {
+        V3 U = Rot(b->torso.q, b->up0);
+        V3 axis = Cross(U, V3(0, 1, 0));
+        float sa = Len(axis);
+        if (sa > 1e-4f) {
+            float ang = Atan2(sa, U.y) * 0.015f * s;
+            Q q = AxisAngle(axis * (1.0f / sa), ang);
+            V3 piv = (b->p[P_LHIP] + b->p[P_RHIP]) * 0.5f;
+            for (int i = 0; i < NP; i++) {
+                if (kGroup[i] == 3 || kGroup[i] == 4) continue;   // not the legs
+                b->p[i] = piv + Rot(q, b->p[i] - piv);
+            }
+        }
+    }
+    // a stepping foot follows its arc (lifted in the middle)
+    if (b->stepFoot >= 0) {
+        const Chain& c = kChains[2 + b->stepFoot];
+        float t = b->stepT > 1 ? 1 : b->stepT;
+        V3 want = b->stepFrom + (b->stepTo - b->stepFrom) * t + V3(0, 6 * Sin(t * kPi), 0);
+        V3 d = (want - b->p[c.pt[2]]) * (0.5f * s + 0.2f);
+        b->p[c.pt[2]] += d;
+        b->p[c.pt[3]] += d;
+    }
+}
+
+#ifdef RAG_HARNESS
+float TwistNow(Body* b) {
+    V3 U = Rot(b->torso.q, b->up0);
+    V3 hu2 = Norm(b->p[P_HTOP] - b->p[P_HEAD], U);
+    V3 hu0 = Rot(b->torso.q, Norm(b->p0[P_HTOP] - b->p0[P_HEAD]));
+    V3 ref = Rot(Swing(hu0, hu2), Rot(b->torso.q, Norm(b->p0[P_HSIDE] - b->p0[P_HEAD])));
+    V3 side = b->p[P_HSIDE] - b->p[P_HEAD];
+    V3 sp = Norm(side - hu2 * Dot(side, hu2), ref), rp = Norm(ref - hu2 * Dot(ref, hu2), sp);
+    return Atan2(Dot(Cross(rp, sp), hu2), Dot(rp, sp)) / kDeg;
+}
+float g_tw; const char* g_twStage;
+void TW(Body* b, const char* st) {
+    float t = TwistNow(b), d = t - g_tw;
+    if (d > 180) d -= 360; if (d < -180) d += 360;
+    if (d > 25 || d < -25) ::HarnessPrint(st, g_tw, t);
+    g_tw = t;
+}
+#define TWS(x) TW(b, x)
+#else
+#define TWS(x)
+#endif
+
 void Step(Body* b, float h) {
     V3 g(0, -386.0f * g_rc.gravity, 0);
     float damp = 0.4f + (b->simTime > 3 ? (b->simTime - 3) * 1.5f : 0);
@@ -579,17 +719,27 @@ void Step(Body* b, float h) {
     }
     float kePre = 0;
     for (int i = 0; i < NP; i++) kePre += kMass[i] * Dot(b->v[i], b->v[i]);
+    TWS("integrate");
+    PlanStep(b, h);
     FindContacts(b, old);
+    if (b->stepFoot >= 0) {   // the stepping foot is in the air
+        const Chain& c = kChains[2 + b->stepFoot];
+        b->contact[c.pt[2]] = b->contact[c.pt[3]] = b->stepT > 0.85f;
+    }
     for (int it = 0; it < 6; it++) {
-        Lengths(b);
-        if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); ShapeMatch(b, b->head); }
+        Lengths(b); TWS("lengths");
+        if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); TWS("torso"); ShapeMatch(b, b->head); TWS("head"); }
         if (!DBG_OFF(1)) JointLimits(b);
+        TWS("limits");
+        Muscles(b); TWS("muscles");
         if (!DBG_OFF(2)) SelfCollide(b);
-        KeepOut(b);
+        TWS("self");
+        KeepOut(b); TWS("keepout");
     }
     // safety: a point the other parts dragged through a surface goes back to its near side
     if (!DBG_OFF(4)) {
         for (int i = 0; i < NP; i++) {
+            if (!Collides(i)) continue;
             V3 hit, n;
             if (Trace(b, old[i], b->p[i], &hit, &n)) {
                 b->p[i] = hit + n * Fmin(kWorldR[i], 0.5f + Len(hit - old[i]));
@@ -598,6 +748,7 @@ void Step(Body* b, float h) {
             }
         }
     }
+    TWS("safety");
     // speeds from the motion; points on a surface lose the push into it and slide with friction
     float slide = Pow(1 - g_rc.friction, h * 30);
     for (int i = 0; i < NP; i++) {
@@ -616,6 +767,7 @@ void Step(Body* b, float h) {
     // the constraints may push points around, but never make the body faster than it was
     float kePost = 0;
     for (int i = 0; i < NP; i++) kePost += kMass[i] * Dot(b->v[i], b->v[i]);
+    if (Muscle(b) > 0) kePre = kePre * 1.05f + 2000 * h;     // muscles may do a little work
     if (kePost > kePre && kePost > 1e-6f) {
         float sc = Sqrt(kePre / kePost);
         for (int i = 0; i < NP; i++) b->v[i] *= sc;
@@ -823,8 +975,8 @@ extern "C" void __cdecl RagOnSkin(uint8_t* skin) {
             }
             if ((b->simTime > 1 && b->stillCount >= 2) || b->simTime > 8) {
                 b->state = S_REST;
-                Log("'%s': came to rest after %.1f s, %.0f units from where it started, hips %.1f lower", b->name, b->simTime,
-                    Len(b->p[P_PELVIS] - b->startPelvis), b->startPelvis.y - b->p[P_PELVIS].y);
+                Log("'%s': came to rest after %.1f s, %.0f units from where it started, hips %.1f lower, %d steps", b->name, b->simTime,
+                    Len(b->p[P_PELVIS] - b->startPelvis), b->startPelvis.y - b->p[P_PELVIS].y, b->steps);
             }
         }
         WritePose(b);

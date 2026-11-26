@@ -128,12 +128,13 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
     Log("swat3ragdoll %s (rebuilt: ragdoll with joint limits)", RAGDOLL_VERSION);
     _snprintf(path, MAX_PATH, "%sswat3ragdoll.ini", g_dir); path[MAX_PATH - 1] = 0;
     g_rc.enabled = GetPrivateProfileIntA("Ragdoll", "Enabled", 1, path);
-    g_rc.delay = IniFloat(path, "Delay", "0.3", 0, 10);
+    g_rc.delay = IniFloat(path, "Delay", "0.15", 0, 10);
     g_rc.gravity = IniFloat(path, "Gravity", "1.0", 0, 3);
     g_rc.friction = IniFloat(path, "Friction", "0.6", 0, 1);
     g_rc.includeDowned = GetPrivateProfileIntA("Ragdoll", "IncludeDowned", 0, path);
     g_rc.bulletPush = IniFloat(path, "BulletPush", "1.0", 0, 10);
     g_rc.alreadyLying = GetPrivateProfileIntA("Ragdoll", "AlreadyLying", 0, path);
+    g_rc.stumble = IniFloat(path, "Stumble", "1.0", 0, 3);
     if (!g_rc.enabled) { Log("disabled in swat3ragdoll.ini - sound pass-through only"); return TRUE; }
 
     g_fnIsClass = TestAddr("RAG_TEST_ISCLASS", g_fnIsClass);
@@ -153,7 +154,7 @@ extern "C" BOOL WINAPI DllMain(HINSTANCE h, DWORD reason, LPVOID) {
         } else Log("bullet hit code at %p not recognised - no bullet push", (void*)hit);
     }
     Log("bullet push: %s", push);
-    Log("hook installed: delay %.2f s, gravity %.2f, friction %.2f%s", g_rc.delay, g_rc.gravity, g_rc.friction,
+    Log("hook installed: delay %.2f s, gravity %.2f, friction %.2f, stumble %.1f%s", g_rc.delay, g_rc.gravity, g_rc.friction, g_rc.stumble,
         g_rc.includeDowned ? ", downed characters too" : "");
     return TRUE;
 }

@@ -245,6 +245,7 @@ static void Shoot(V3 from, V3 to, V3 woundOffset) {
     RagOnHit(bullet, args);
 }
 
+void HarnessPrint(const char* st, float a, float b) { Print("   twist jump in %s: %.0f -> %.0f\n", st, a, b); }
 void RagDebugPoints(void (*)(int, float, float, int, float));
 static float HeadTwist() {   // how far the head has turned on the neck since the start (degrees),
     static V3 x0, y0; static bool have;   // not counting nodding or tilting

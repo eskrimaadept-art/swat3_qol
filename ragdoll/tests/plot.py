@@ -10,7 +10,7 @@ for s in range(6):
     raw = open(os.path.join(d, 's%d.bin' % s), 'rb').read()
     n = len(raw) // (37 * 12)
     fr = [struct.unpack_from('<111f', raw, i * 37 * 12) for i in range(n)]
-    picks = [0, 15, 30, 45, 60, 90, 150, n - 1]
+    picks = [18, 30, 42, 54, 66, 78, 96, n - 1]
     for k, (a, b, lab) in enumerate([(2, 1, 'side (z, y)'), (0, 1, 'front (x, y)')]):
         ax = axes[s][k]
         for j, fi in enumerate(picks):
