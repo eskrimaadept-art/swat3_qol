@@ -202,8 +202,7 @@ float PSAO(float4 sp : SV_Position) : SV_Target {
         float fall = saturate(1 - vv / (rad * rad));
         sum += fall * max(0, dot(v, N) * rsqrt(vv + 1e-4) - 0.1);
     }
-    float ao = saturate(1 - g_par.y * 3.0 * sum / K);
-    return ao * ao;
+    return saturate(1 - g_par.y * 3.0 * sum / K);
 }
 
 // Smooths the speckle of PSAO without spreading it across edges, then darkens the picture by it

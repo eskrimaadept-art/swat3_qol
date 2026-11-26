@@ -63,6 +63,7 @@ static ID3D11Texture2D* g_aoT; static ID3D11RenderTargetView* g_aoRTV; static ID
 static ID3D11VertexShader* g_vsFull; static ID3D11PixelShader* g_psAO; static ID3D11PixelShader* g_psAOApply;
 static ID3D11Buffer* g_aoCB;
 static bool g_aoDone, g_aoDepth;                 // this frame: applied / some solid 3D drawn
+static bool g_aoCovered;                         // this frame: a see-through layer over the whole screen (flashbang)
 static float g_proj[4];                          // focal x, y, centre x, y in game pixels (0 = unknown)
 
 struct Vtx { float x, y, z, w; uint32_t dif, spec; float u0, v0, u1, v1; };
@@ -387,6 +388,18 @@ static void BindGeometry() {
 static void BindGameTarget() {
     if (g_aoOk) { ID3D11RenderTargetView* t[2] = {g_rtv, g_linRTV}; g_ctx->OMSetRenderTargets(2, t, g_dsv); }
     else g_ctx->OMSetRenderTargets(1, &g_rtv, g_dsv);
+}
+
+// A see-through layer over the whole 3D picture (the flashbang's white-out): shading the room
+// after it would show through the white, so that frame goes without ambient occlusion.
+static void NoteCover(const Vtx* v, UINT n, bool seeThrough) {
+    if (!g_aoOk || !g_aoDepth || g_aoDone || !seeThrough || n > 64) return;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (UINT i = 0; i < n; i++) {
+        if (v[i].x < x0) x0 = v[i].x; if (v[i].x > x1) x1 = v[i].x;
+        if (v[i].y < y0) y0 = v[i].y; if (v[i].y > y1) y1 = v[i].y;
+    }
+    if (x1 - x0 >= g_vw * 0.9f && y1 - y0 >= g_vh * 0.9f) g_aoCovered = true;
 }
 
 // Draws a primitive list; fans become indexed triangle lists
@@ -847,6 +860,7 @@ void DrawPrimitiveTL(uint32_t prim, uint32_t fvf, const void* verts, uint32_t co
     if (!g_ready || !verts || !count) return;
     const Vtx* v = ConvertVerts(fvf, verts, count);
     Pipe p; GamePipe(p); Apply(p);
+    NoteCover(v, count, p.blend || !p.zwrite);
     BindGameTarget();
     ApplyViewport(g_gs.vpX, g_gs.vpY, g_gs.vpW, g_gs.vpH);
     Draw(prim, v, count, nullptr, 0);
@@ -856,6 +870,7 @@ void DrawIndexedPrimitiveTL(uint32_t prim, uint32_t fvf, const void* verts, uint
     if (!g_ready || !verts || !nverts || !idx || !nidx) return;
     const Vtx* v = ConvertVerts(fvf, verts, nverts);
     Pipe p; GamePipe(p); Apply(p);
+    NoteCover(v, nverts, p.blend || !p.zwrite);
     BindGameTarget();
     ApplyViewport(g_gs.vpX, g_gs.vpY, g_gs.vpW, g_gs.vpH);
     Draw(prim, v, nverts, idx, nidx);
@@ -919,6 +934,7 @@ void Blit(Tex* t, int texW, int texH, const RECT& src, const RECT& dst, bool ble
     Apply(p);
     BindGameTarget();
     ApplyViewport(0, 0, g_vw, g_vh);
+    if (blend && dst.right - dst.left >= g_vw * 0.9 && dst.bottom - dst.top >= g_vh * 0.9 && g_aoOk && g_aoDepth && !g_aoDone) g_aoCovered = true;
     float u0 = (float)src.left / texW, v0 = (float)src.top / texH, u1 = (float)src.right / texW, v1 = (float)src.bottom / texH;
     DrawQuad((float)dst.left, (float)dst.top, (float)dst.right, (float)dst.bottom, 0, 0xffffffff, u0, v0, u1, v1);
 }
@@ -1074,7 +1090,7 @@ void Present() {
     HRESULT hr = g_swap->Present(g_cfg.vsync ? 1 : 0, 0);
     if (FAILED(hr)) LogOnce("presentfail", "Present failed %08lx (reason %08lx)", hr, g_dev->GetDeviceRemovedReason());
     ResizeIfNeeded();
-    g_aoDone = false; g_aoDepth = false;
+    g_aoDone = false; g_aoDepth = false; g_aoCovered = false;
     BindGameTarget();
 }
 
@@ -1089,6 +1105,7 @@ void ApplyAO() {
     LOCKED;
     if (!g_ready || !g_aoOk || g_aoDone || !g_aoDepth || !(g_proj[0] > 1) || !(g_proj[1] > 1)) return;
     g_aoDone = true;
+    if (g_aoCovered) { LogOnce("aocover", "ambient occlusion: left out while the screen is covered (flashbang)"); return; }
     float cb[8] = {(float)(g_proj[0] * g_scale), (float)(g_proj[1] * g_scale), (float)(g_proj[2] * g_scale), (float)(g_proj[3] * g_scale),
                    (float)g_cfg.aoRadius, g_cfg.aoStrength / 100.f, (float)g_rtW, (float)g_rtH};
     g_ctx->UpdateSubresource(g_aoCB, 0, nullptr, cb, 0, 0);

@@ -6,7 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#define SWAT3D11_VERSION "0.16.1"
+#define SWAT3D11_VERSION "0.16.2"
 
 // ---- settings ---------------------------------------------------------------------------------
 struct Config {

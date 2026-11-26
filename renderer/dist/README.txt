@@ -1,5 +1,7 @@
-SWAT 3 Direct3D 11 renderer 0.16.1 - TEST
+SWAT 3 Direct3D 11 renderer 0.16.2 - TEST
 =========================================
+0.16.2: shading strength between 0.16.0 (too faint) and 0.16.1 (too strong); no more grey
+"untextured" look during a flashbang (the shading is left out while the flash covers the screen).
 0.16.1: the shading is about twice as strong and reaches a little further (AORadius 32), and
 AOViewOnly=1 shows only the shading as a grey picture so you can see exactly what it does.
 
