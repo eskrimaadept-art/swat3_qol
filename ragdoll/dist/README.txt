@@ -1,5 +1,8 @@
-SWAT 3 ragdoll - version 0.6 (TEST)
-===================================
+SWAT 3 ragdoll - version 0.6.1 (TEST)
+=====================================
+0.6.1: feet no longer glide - a foot on the floor stays planted while the body is still on its
+feet; the only way it moves is a step.
+
 New in 0.6: the dying stumble. Someone killed while standing no longer just goes limp: for about
 a second they try to stay on their feet - their knees sag, a hit makes them stagger away from the
 shot and take a step or two to catch themselves - and then they give way and fall. Set

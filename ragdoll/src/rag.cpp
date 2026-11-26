@@ -103,6 +103,7 @@ struct Body {
     float muscleTime;              // how long the muscles last (0 = none)
     float legLen0[2];              // hip to ankle at the start (standing legs)
     int stepFoot; float stepT; V3 stepFrom, stepTo; int steps;
+    bool planted[2]; V3 plantAnkle[2], plantToe[2];   // a foot standing on the floor stays where it is
     V3 snap[NP]; float snapTime; int stillCount;   // resting test: compare with a quarter second ago
     V3 startPelvis; float startHips;
 };
@@ -546,7 +547,7 @@ bool Activate(Body* b, bool byHit) {
     for (int i = 0; i < NP; i++) b->snap[i] = b->p[i];
     b->startPelvis = b->p[P_PELVIS]; b->startHips = hips;
     // standing when it died: the muscles try to keep it up for a moment
-    b->muscleTime = 0; b->stepFoot = -1; b->steps = 0;
+    b->muscleTime = 0; b->stepFoot = -1; b->steps = 0; b->planted[0] = b->planted[1] = false;
     if (g_rc.stumble > 0 && !byHit && hips > 25 && b->up0.y > 0.6f) {
         b->muscleTime = 0.9f * g_rc.stumble;
         for (int leg = 0; leg < 2; leg++) b->legLen0[leg] = Len(b->p[kChains[2 + leg].pt[0]] - b->p[kChains[2 + leg].pt[2]]);
@@ -617,11 +618,11 @@ void PlanStep(Body* b, float h) {
     if (s < 0.3f || b->steps >= 3) return;
     V3 com = CentreOfMass(b), vel = ComVelocity(b);
     V3 la = b->p[P_LAN], ra = b->p[P_RAN];
-    if (!b->contact[P_LAN] && !b->contact[P_RAN]) return;     // not standing on anything
+    if (!b->planted[0] && !b->planted[1]) return;            // not standing on anything
     V3 mid = (la + ra) * 0.5f;
     V3 lean = com + vel * 0.15f - mid; lean.y = 0;
     float l = Len(lean);
-    if (l < 7) return;
+    if (l < 5) return;
     V3 dir = lean * (1.0f / l);
     // the foot further behind the lean moves
     int foot = Dot(la - mid, dir) < Dot(ra - mid, dir) ? 0 : 1;
@@ -629,6 +630,7 @@ void PlanStep(Body* b, float h) {
     V3 shift = dir * (l + 4);
     float sl = Len(shift); if (sl > 22) shift = shift * (22 / sl);
     b->stepFoot = foot; b->stepT = 0; b->stepFrom = from; b->stepTo = from + shift;
+    b->planted[foot] = false;
 }
 
 // Inside the constraint passes: legs hold the body up, the torso tries to stay upright, limbs keep
@@ -642,7 +644,7 @@ void Muscles(Body* b) {
         float w = (c.arm ? 0.02f : 0.04f) * s;
         for (int k = 1; k < 4; k++) {
             int i = c.pt[k];
-            if (!c.arm && b->stepFoot == ci - 2 && k >= 2) continue;
+            if (!c.arm && k >= 2 && (b->stepFoot == ci - 2 || b->planted[ci - 2])) continue;
             V3 target = b->torso.com + Rot(b->torso.q, b->p0[i] - b->torso.com0);
             b->p[i] += (target - b->p[i]) * w;
         }
@@ -707,6 +709,26 @@ void TW(Body* b, const char* st) {
 #define TWS(x)
 #endif
 
+// Planted feet: ankle and toe keep their place on the floor (they may still lift and turn)
+void PinFeet(Body* b) {
+    for (int leg = 0; leg < 2; leg++) {
+        if (!b->planted[leg]) continue;
+        const Chain& c = kChains[2 + leg];
+        V3& a = b->p[c.pt[2]]; V3& t = b->p[c.pt[3]];
+        a.x = b->plantAnkle[leg].x; a.z = b->plantAnkle[leg].z;
+        t.x = b->plantToe[leg].x; t.z = b->plantToe[leg].z;
+    }
+}
+void UpdatePlants(Body* b) {
+    float s = Muscle(b);
+    for (int leg = 0; leg < 2; leg++) {
+        const Chain& c = kChains[2 + leg];
+        bool down = s > 0.15f && b->stepFoot != leg && (b->contact[c.pt[2]] || b->contact[c.pt[3]]);
+        if (down && !b->planted[leg]) { b->plantAnkle[leg] = b->p[c.pt[2]]; b->plantToe[leg] = b->p[c.pt[3]]; }
+        b->planted[leg] = down;
+    }
+}
+
 void Step(Body* b, float h) {
     V3 g(0, -386.0f * g_rc.gravity, 0);
     float damp = 0.4f + (b->simTime > 3 ? (b->simTime - 3) * 1.5f : 0);
@@ -726,6 +748,7 @@ void Step(Body* b, float h) {
         const Chain& c = kChains[2 + b->stepFoot];
         b->contact[c.pt[2]] = b->contact[c.pt[3]] = b->stepT > 0.85f;
     }
+    UpdatePlants(b);
     for (int it = 0; it < 6; it++) {
         Lengths(b); TWS("lengths");
         if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); TWS("torso"); ShapeMatch(b, b->head); TWS("head"); }
@@ -735,6 +758,7 @@ void Step(Body* b, float h) {
         if (!DBG_OFF(2)) SelfCollide(b);
         TWS("self");
         KeepOut(b); TWS("keepout");
+        PinFeet(b);
     }
     // safety: a point the other parts dragged through a surface goes back to its near side
     if (!DBG_OFF(4)) {

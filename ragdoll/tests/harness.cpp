@@ -289,7 +289,7 @@ extern "C" int main(int argc, char** argv) {
     *(uint8_t*)(g_char + 0xdf0) = 4;    // dies now
     *(int*)(g_skel + 0x88) = 1;
     Print("scenario %d\n", scenario);
-    float worst = 0, lowest = 1e9f, twist = 0;
+    float worst = 0, lowest = 1e9f, twist = 0, glide = 0;
     HeadTwist();
     int nFrames = scenario == 8 ? 165 * 14 : 60 * 14;
     for (int f = 0; f < nFrames; f++) {
@@ -312,10 +312,18 @@ extern "C" int main(int argc, char** argv) {
                 RagDebugPoints([](int i, float y, float vy, int c, float d) { Print("   pt %d y %.2f vy %.1f n %d d %.2f\n", i, y, vy, c, d); });
             }
         }
+        {   // feet sliding along the floor while the body is still on its feet (should stay small)
+            static V3 la, ra; V3 nl = g_bones[31].world.t, nr = g_bones[35].world.t;
+            if (f > 18 && f < 62) {
+                V3 dl = nl - la, dr = nr - ra; dl.y = 0; dr.y = 0;
+                if (nl.y < 6) glide += Len(dl); if (nr.y < 6) glide += Len(dr);
+            }
+            la = nl; ra = nr;
+        }
         { float t = HeadTwist(); if (t > twist) twist = t; if (argc > 4 && argv[4][0] == 't' && f % 4 == 0 && f < 160) { extern float g_dbgTwist; Print("f %d head turn %.0f (inside %.0f)\n", f, t, g_dbgTwist); } }
         float m = MinBoneY(); if (m < lowest) lowest = m;
     }
-    Print("worst bone stretch %.3f, lowest bone %.2f, most head turn %.0f degrees, traces %d\n", worst, lowest, twist, g_traces);
+    Print("worst bone stretch %.3f, lowest bone %.2f, most head turn %.0f degrees, feet moved on the floor %.0f, traces %d\n", worst, lowest, twist, glide, g_traces);
     sys3(6, g_fd, 0, 0);
     return 0;
 }
