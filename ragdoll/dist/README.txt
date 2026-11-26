@@ -1,5 +1,9 @@
-SWAT 3 ragdoll - version 0.6.3 (TEST)
+SWAT 3 ragdoll - version 0.6.4 (TEST)
 =====================================
+0.6.4: after Marvin's clip - the stumble is much shorter (about half a second of struggle, then
+the body gives way), feet only step onto floor at the same height (no more climbing onto
+furniture), the legs never lift the body higher than it stood, arms fall instead of floating,
+and a head can no longer slowly wind round on its neck.
 0.6.3: less stiff - the spine now bends (the chest can slump and twist against the hips, within
 normal limits), arms hang loose and heavy instead of holding their pose, and steps are short,
 uneven shuffles that barely leave the floor instead of identical clean steps.

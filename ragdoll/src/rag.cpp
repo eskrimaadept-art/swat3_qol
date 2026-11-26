@@ -327,6 +327,7 @@ void JointLimits(Body* b) {
             V3 pv = b->p[P_SPINE1];
             const int moved[] = {P_CHEST, P_NECK, P_LSH, P_RSH, P_HEAD, P_HTOP, P_HSIDE, P_LEL, P_LWR, P_LTIP, P_REL, P_RWR, P_RTIP};
             for (int i : moved) b->p[i] = pv + Rot(q, b->p[i] - pv);
+            b->upper.q = Normalize(Mul(q, b->upper.q)); b->head.q = Normalize(Mul(q, b->head.q));
         }
     }
     // neck: head stays within a cone around the body's up direction
@@ -342,6 +343,7 @@ void JointLimits(Body* b) {
             V3 pv = b->p[P_NECK];
             const int moved[3] = {P_HEAD, P_HTOP, P_HSIDE};
             for (int i : moved) b->p[i] = pv + Rot(q, b->p[i] - pv);
+            b->head.q = Normalize(Mul(q, b->head.q));   // the head's fit turns with it (else it pulls back)
         }
         // and turns left / right only so far: compare the side of the head with where it would be
         // if the head had kept its starting turn relative to the body
@@ -357,7 +359,11 @@ void JointLimits(Body* b) {
 #endif
         if (tw > tlim || tw < -tlim) {
             float back = (tw > 0 ? tlim - tw : -tlim - tw) * kLimitK;
-            b->p[P_HSIDE] = b->p[P_HEAD] + Rot(AxisAngle(hu2, back), side);
+            Q tq = AxisAngle(hu2, back);
+            V3 pv = b->p[P_HEAD];
+            const int moved[3] = {P_HTOP, P_HSIDE, P_NECK};
+            for (int i : moved) if (i != P_NECK) b->p[i] = pv + Rot(tq, b->p[i] - pv);
+            b->head.q = Normalize(Mul(tq, b->head.q));
         }
     }
     for (int ci = 0; ci < 4; ci++) {
@@ -462,8 +468,8 @@ float Muscle(Body* b) {   // 1 at the start, fading to 0
     if (b->muscleTime <= 0 || b->simTime >= b->muscleTime) return 0;
     // full strength for the first half, then giving way
     float t = b->simTime / b->muscleTime;
-    if (t < 0.5f) return 1;
-    float u = (t - 0.5f) * 2;
+    if (t < 0.35f) return 1;
+    float u = (t - 0.35f) / 0.65f;
     return 1 - u * u * (3 - 2 * u);
 }
 void ApplyHit(Body* b, const Hit& h) {
@@ -585,7 +591,7 @@ bool Activate(Body* b, bool byHit) {
     // standing when it died: the muscles try to keep it up for a moment
     b->muscleTime = 0; b->stepFoot = -1; b->steps = 0; b->planted[0] = b->planted[1] = false;
     if (g_rc.stumble > 0 && !byHit && hips > 25 && b->up0.y > 0.6f) {
-        b->muscleTime = 1.3f * g_rc.stumble;
+        b->muscleTime = 0.7f * g_rc.stumble;
         for (int leg = 0; leg < 2; leg++) b->legLen0[leg] = Len(b->p[kChains[2 + leg].pt[0]] - b->p[kChains[2 + leg].pt[2]]);
     }
     b->state = S_SIM;
@@ -651,7 +657,7 @@ void PlanStep(Body* b, float h) {
         if (b->stepT >= 1) { b->stepFoot = -1; b->steps++; }
         return;
     }
-    if (s < 0.3f || b->steps >= 3) return;
+    if (s < 0.3f || b->steps >= 2) return;
     V3 com = CentreOfMass(b), vel = ComVelocity(b);
     V3 la = b->p[P_LAN], ra = b->p[P_RAN];
     if (!b->planted[0] && !b->planted[1]) return;            // not standing on anything
@@ -669,7 +675,11 @@ void PlanStep(Body* b, float h) {
     V3 side = Cross(V3(0, 1, 0), dir);
     V3 shift = dir * (l * (0.8f + 0.4f * r1) + 2) + side * ((r2 - 0.5f) * 6);
     float sl = Len(shift); if (sl > 18) shift = shift * (18 / sl);
-    b->stepFoot = foot; b->stepT = 0; b->stepFrom = from; b->stepTo = from + shift;
+    // only onto floor at the same height (never up onto furniture or down a step)
+    V3 to = from + shift, hit, n;
+    if (!Trace(b, to + V3(0, 20, 0), to - V3(0, 30, 0), &hit, &n) || n.y < 0.7f || Fabs(hit.y + kWorldR[P_LAN] - from.y) > 4) return;
+    if (Trace(b, from + V3(0, 4, 0), to + V3(0, 4, 0), &hit, &n)) return;   // something in the way
+    b->stepFoot = foot; b->stepT = 0; b->stepFrom = from; b->stepTo = to;
     b->stepDur = 0.22f + 0.14f * r3; b->stepLift = 1.5f + 2.5f * r1;
     b->planted[foot] = false;
 }
@@ -709,6 +719,9 @@ void Muscles(Body* b) {
             continue;
         }
         V3 push = d * ((want - l) / l * 0.3f * s);
+        // the legs hold the hips up, but never lift them above where they started
+        float room = b->startPelvis.y + 1 - b->p[P_PELVIS].y;
+        if (push.y * 0.7f > room) push *= room > 0 ? room / (push.y * 0.7f) : 0;
         b->p[c.pt[0]] += push * 0.7f;            // the hip rises...
         b->p[c.pt[2]] -= push * 0.3f;            // ...and the foot presses down (the floor holds it)
     }
@@ -866,7 +879,7 @@ void Step(Body* b, float h) {
     float k = 1 - 3.0f * h; if (k < 0) k = 0;
     for (int i = 0; i < NP; i++) b->v[i] = mean + (b->v[i] - mean) * k;
     // limp arms are heavy and slow: their swing against the shoulder dies away quickly
-    float ka = 1 - 8.0f * h; if (ka < 0) ka = 0;
+    float ka = 1 - 3.0f * h; if (ka < 0) ka = 0;
     for (int ci = 0; ci < 2; ci++) {
         const V3 vs = b->v[kChains[ci].pt[0]];
         for (int k2 = 1; k2 < 4; k2++) { V3& v = b->v[kChains[ci].pt[k2]]; v = vs + (v - vs) * ka; }
