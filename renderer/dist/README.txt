@@ -1,28 +1,7 @@
-SWAT 3 Direct3D 11 renderer 0.16.2 - TEST
-=========================================
-0.16.2: shading strength between 0.16.0 (too faint) and 0.16.1 (too strong); no more grey
-"untextured" look during a flashbang (the shading is left out while the flash covers the screen).
-0.16.1: the shading is about twice as strong and reaches a little further (AORadius 32), and
-AOViewOnly=1 shows only the shading as a grey picture so you can see exactly what it does.
-
-New: ambient occlusion - soft shadows where surfaces meet (room corners, under furniture, along
-the bottom of walls, around bodies). Settings in swat3d11.ini under [Display]:
-  AmbientOcclusion=1   (0 = off, to compare)
-  AOStrength=100       (percent: 50 = subtle, 150 = strong)
-  AORadius=32          (how far it reaches, in game units - about inches)
-  AOViewOnly=0         (1 = show only the shading, grey, to see what it does)
-It only shades the 3D world: menus, HUD, command menu and text are left alone.
-Not available with MSAA (it switches itself off and says so in swat3d11.log).
-
-What to test
-  - Play a mission with it on and off and compare corners, furniture, doorways, bodies.
-  - Look for dark smudges or halos where there should be none (e.g. around your weapon, on
-    distant walls, along the edge of the screen).
-  - Check the frame rate in the log ("perf:" lines) against 0.15.1.
-  - Send swat3d11.log: it has lines starting with "ambient occlusion:" that tell me how the
-    game's distances look.
-
-Everything else is the same as 0.15.1:
+SWAT 3 Direct3D 11 renderer 0.17.0
+==================================
+Same as 0.15.1 (command menu, team selection, nametags, quick restrain), with the ambient
+occlusion experiment switched off and taken out of the settings file.
 
 SWAT 3 Direct3D 11 renderer 0.15.1 - REBUILD (stage 2)
 (0.15.1: smaller nametags - 12 pixels high at 1080p instead of 16.)
