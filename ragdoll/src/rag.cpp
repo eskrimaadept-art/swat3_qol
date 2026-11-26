@@ -428,8 +428,11 @@ void FixStartPenetration(Body* b) {
 
 float Muscle(Body* b) {   // 1 at the start, fading to 0
     if (b->muscleTime <= 0 || b->simTime >= b->muscleTime) return 0;
-    float t = 1 - b->simTime / b->muscleTime;
-    return t * t;
+    // full strength for the first half, then giving way
+    float t = b->simTime / b->muscleTime;
+    if (t < 0.5f) return 1;
+    float u = (t - 0.5f) * 2;
+    return 1 - u * u * (3 - 2 * u);
 }
 void ApplyHit(Body* b, const Hit& h) {
     float best = 0;
@@ -448,7 +451,7 @@ void ApplyHit(Body* b, const Hit& h) {
     for (int i = 0; i < NP; i++) if (w[i] > 0) b->v[i] += h.dir * (push * w[i]);
     // while still on its feet, a hit makes the whole body stagger
     float m = Muscle(b);
-    if (m > 0) { V3 st = h.dir; st.y = 0; for (int i = 0; i < NP; i++) b->v[i] += st * (35 * g_rc.bulletPush * m); }
+    if (m > 0) { V3 st = h.dir; st.y = 0; for (int i = 0; i < NP; i++) b->v[i] += st * (55 * g_rc.bulletPush * m); }
 }
 
 bool Activate(Body* b, bool byHit) {
@@ -549,7 +552,7 @@ bool Activate(Body* b, bool byHit) {
     // standing when it died: the muscles try to keep it up for a moment
     b->muscleTime = 0; b->stepFoot = -1; b->steps = 0; b->planted[0] = b->planted[1] = false;
     if (g_rc.stumble > 0 && !byHit && hips > 25 && b->up0.y > 0.6f) {
-        b->muscleTime = 0.9f * g_rc.stumble;
+        b->muscleTime = 1.3f * g_rc.stumble;
         for (int leg = 0; leg < 2; leg++) b->legLen0[leg] = Len(b->p[kChains[2 + leg].pt[0]] - b->p[kChains[2 + leg].pt[2]]);
     }
     b->state = S_SIM;
@@ -655,8 +658,17 @@ void Muscles(Body* b) {
         if (b->stepFoot == leg) continue;
         V3 d = b->p[c.pt[0]] - b->p[c.pt[2]];
         float l = Len(d);
-        float want = b->legLen0[leg] * (0.85f + 0.15f * s);   // knees give way as the strength goes
-        if (l < 1e-3f || l >= want) continue;
+        float give = b->simTime / b->muscleTime;              // knees sag from the start...
+        float want = b->legLen0[leg] * (0.97f - 0.17f * give) * (0.85f + 0.15f * s);   // ...and give way at the end
+        if (l < 1e-3f) continue;
+        float high = b->p[c.pt[0]].y - b->p[c.pt[2]].y;
+        if (l > want) {   // hips higher than the legs can hold: they drop and the knees bend forward
+            if (high <= want) continue;     // a leaning leg is long but not high: that is for a step to fix
+            float over = (high - want) * 0.12f;
+            b->p[c.pt[0]] -= d * (over / l);
+            b->p[c.pt[1]] += Rot(b->torso.q, b->front0) * over;
+            continue;
+        }
         V3 push = d * ((want - l) / l * 0.3f * s);
         b->p[c.pt[0]] += push * 0.7f;            // the hip rises...
         b->p[c.pt[2]] -= push * 0.3f;            // ...and the foot presses down (the floor holds it)
@@ -667,7 +679,10 @@ void Muscles(Body* b) {
         V3 axis = Cross(U, V3(0, 1, 0));
         float sa = Len(axis);
         if (sa > 1e-4f) {
-            float ang = Atan2(sa, U.y) * 0.015f * s;
+            // only while the legs still carry the body (not once it has sunk to its knees)
+            float hipH = ((b->p[P_LHIP].y - b->p[P_LAN].y) + (b->p[P_RHIP].y - b->p[P_RAN].y)) / (b->legLen0[0] + b->legLen0[1]);
+            float carry = hipH > 0.75f ? 1 : hipH < 0.5f ? 0 : (hipH - 0.5f) / 0.25f;
+            float ang = Atan2(sa, U.y) * 0.015f * s * carry;
             Q q = AxisAngle(axis * (1.0f / sa), ang);
             V3 piv = (b->p[P_LHIP] + b->p[P_RHIP]) * 0.5f;
             for (int i = 0; i < NP; i++) {
@@ -760,6 +775,10 @@ void Step(Body* b, float h) {
         KeepOut(b); TWS("keepout");
         PinFeet(b);
     }
+    // finish on the hard rules: bone lengths and the rigid torso and head
+    Lengths(b);
+    if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); ShapeMatch(b, b->head); }
+    KeepOut(b);
     // safety: a point the other parts dragged through a surface goes back to its near side
     if (!DBG_OFF(4)) {
         for (int i = 0; i < NP; i++) {
@@ -791,7 +810,7 @@ void Step(Body* b, float h) {
     // the constraints may push points around, but never make the body faster than it was
     float kePost = 0;
     for (int i = 0; i < NP; i++) kePost += kMass[i] * Dot(b->v[i], b->v[i]);
-    if (Muscle(b) > 0) kePre = kePre * 1.05f + 2000 * h;     // muscles may do a little work
+    if (Muscle(b) > 0) kePre += 6000 * h;     // muscles may do a little work (no more than a person could)
     if (kePost > kePre && kePost > 1e-6f) {
         float sc = Sqrt(kePre / kePost);
         for (int i = 0; i < NP; i++) b->v[i] *= sc;
@@ -896,7 +915,8 @@ void Scan() {
                     Body* b = (Body*)calloc(1, sizeof(Body));
                     b->skel = skel; b->chr = c; b->seen = true;
                     memcpy(b->name, w + 0x12, 32); b->name[32] = 0;
-                    b->state = S_WAIT; b->t0 = GetTickCount(); b->lastHitTick = b->t0;
+                    // the shots that killed them (just before) count too: they set the stagger
+                    b->state = S_WAIT; b->t0 = GetTickCount(); b->lastHitTick = b->t0 - 600;
                     b->nb = 0;
                     g_bodies[g_nBodies++] = b;
                 }

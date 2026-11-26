@@ -293,7 +293,7 @@ extern "C" int main(int argc, char** argv) {
     HeadTwist();
     int nFrames = scenario == 8 ? 165 * 14 : 60 * 14;
     for (int f = 0; f < nFrames; f++) {
-        if (scenario == 1 && f == 25) Shoot(V3(0, 52, 200), V3(0, 52, -200), V3(0, 52, 0));
+        if (scenario == 1 && f == 10) Shoot(V3(0, 52, 200), V3(0, 52, -200), V3(0, 52, 0));
         if (scenario == 5 && (f == 25 || f == 40 || f == 60)) Shoot(V3(30, 40 + f * 0.3f, 200), V3(-30, 50, -200), V3(0, 50, 0));
         if (scenario == 4 && f == 120) Shoot(V3(-100, 30, -30), V3(100, 0, -30), V3(0, 6, -30));
         Frame(scenario == 8 ? 1.0f / 165 : scenario == 9 ? 1.0f / 30 : (f % 3 == 0 ? 0.020f : 0.0155f));

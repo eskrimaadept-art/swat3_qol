@@ -1,5 +1,8 @@
-SWAT 3 ragdoll - version 0.6.1 (TEST)
+SWAT 3 ragdoll - version 0.6.2 (TEST)
 =====================================
+0.6.2: a real stumble - the shot that killed them now shoves the body (before, only later shots
+did), the legs keep their strength for about half a second before giving way, and the knees sag
+from the start instead of the body standing stiffly and then dropping.
 0.6.1: feet no longer glide - a foot on the floor stays planted while the body is still on its
 feet; the only way it moves is a step.
 

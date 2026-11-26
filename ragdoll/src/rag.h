@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #endif
 
-#define RAGDOLL_VERSION "0.6.1"
+#define RAGDOLL_VERSION "0.6.2"
 
 struct RagConfig {
     int enabled = 1;
