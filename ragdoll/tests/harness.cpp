@@ -258,12 +258,13 @@ static float HeadTwist() {   // how far the head has turned on the neck since th
     return (float)acos(d) * 57.29578f;
 }
 static float MinBoneY() { float m = 1e9f; for (int i = 0; i < 37; i++) if (g_bones[i].world.t.y < m) m = g_bones[i].world.t.y; return m; }
+static int g_worstBone, g_worstBoneEver; static float g_worstEver;
 static float Stretch() {   // worst change of a bone's distance to its parent (should stay ~0)
     static float rest[37]; static bool have;
     float worst = 0;
     for (int i = 1; i < 37; i++) {
         float l = Len(g_bones[i].world.t - g_bones[g_bones[i].parent].world.t);
-        if (!have) rest[i] = l; else { float e = l - rest[i]; if (e < 0) e = -e; if (e > worst) worst = e; }
+        if (!have) rest[i] = l; else { float e = l - rest[i]; if (e < 0) e = -e; if (e > worst) { worst = e; g_worstBone = i; } }
     }
     have = true;
     return worst;
@@ -297,7 +298,8 @@ extern "C" int main(int argc, char** argv) {
         if (scenario == 5 && (f == 25 || f == 40 || f == 60)) Shoot(V3(30, 40 + f * 0.3f, 200), V3(-30, 50, -200), V3(0, 50, 0));
         if (scenario == 4 && f == 120) Shoot(V3(-100, 30, -30), V3(100, 0, -30), V3(0, 6, -30));
         Frame(scenario == 8 ? 1.0f / 165 : scenario == 9 ? 1.0f / 30 : (f % 3 == 0 ? 0.020f : 0.0155f));
-        float s = Stretch(); if (s > worst) worst = s;
+        float s = Stretch(); if (s > worst) { worst = s; g_worstBoneEver = g_worstBone; }
+        if (argc > 4 && argv[4][0] == 's' && s > 2) Print("f %d stretch %.1f bone %s\n", f, s, kDefs[g_worstBone].name);
         {
             static V3 pp[37]; float e = 0;
             for (int i = 0; i < 37; i++) { V3 v = (g_bones[i].world.t - pp[i]) * 60.0f; if (f > 0) e += Dot(v, v); pp[i] = g_bones[i].world.t; }
@@ -323,6 +325,7 @@ extern "C" int main(int argc, char** argv) {
         { float t = HeadTwist(); if (t > twist) twist = t; if (argc > 4 && argv[4][0] == 't' && f % 4 == 0 && f < 160) { extern float g_dbgTwist; Print("f %d head turn %.0f (inside %.0f)\n", f, t, g_dbgTwist); } }
         float m = MinBoneY(); if (m < lowest) lowest = m;
     }
+    Print("worst stretched bone %s (frame), ", kDefs[g_worstBoneEver].name);
     Print("worst bone stretch %.3f, lowest bone %.2f, most head turn %.0f degrees, feet moved on the floor %.0f, traces %d\n", worst, lowest, twist, glide, g_traces);
     sys3(6, g_fd, 0, 0);
     return 0;

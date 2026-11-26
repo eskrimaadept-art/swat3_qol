@@ -1,6 +1,6 @@
 // The ragdoll itself. A dead body is turned into 23 points (joints) that move under gravity:
-//   - the torso (hips, spine, chest, neck, shoulders, hip joints) is one rigid piece, and so is
-//     the head; both are kept rigid by "shape matching" (best fit of their starting shape)
+//   - the hips and the chest are each a rigid piece joined by a spine that bends a little, and the
+//     head is a rigid piece too; kept rigid by "shape matching" (best fit of their starting shape)
 //   - arms and legs are chains of fixed-length segments
 //   - joints only bend as far as a person's can: hips and shoulders within a range around the
 //     body, knees and elbows one way only, ankles, wrists and the neck within a cone
@@ -32,6 +32,8 @@ const char* const kBoneNames[B_COUNT] = {
     "Biped L Thigh", "Biped L Calf", "Biped L Foot", "Biped L Toe0",
     "Biped R Thigh", "Biped R Calf", "Biped R Foot", "Biped R Toe0"};
 const int kTorsoBones[] = {B_PELVIS, B_SPINE, B_SPINE1, B_SPINE2, B_NECK, B_LCLAV, B_RCLAV};
+const int kLowerBones[] = {B_PELVIS, B_SPINE};                                   // move with the hips
+const int kUpperBones[] = {B_SPINE1, B_SPINE2, B_NECK, B_LCLAV, B_RCLAV};          // move with the chest
 
 // points
 enum Pt { P_PELVIS, P_SPINE1, P_CHEST, P_NECK, P_HEAD, P_HTOP, P_HSIDE,
@@ -39,9 +41,10 @@ enum Pt { P_PELVIS, P_SPINE1, P_CHEST, P_NECK, P_HEAD, P_HTOP, P_HSIDE,
           P_LHIP, P_LKN, P_LAN, P_LTOE, P_RHIP, P_RKN, P_RAN, P_RTOE, NP };
 const float kMass[NP] = {12, 8, 10, 3, 4, 1.5f, 1.5f, 3, 2, 1.2f, 0.5f, 3, 2, 1.2f, 0.5f, 4, 5, 2.5f, 0.8f, 4, 5, 2.5f, 0.8f};
 const float kSelfR[NP] = {6, 6, 6.5f, 3.5f, 4.5f, 3.5f, 3, 3.5f, 2.5f, 2, 1.8f, 3.5f, 2.5f, 2, 1.8f, 4, 3.5f, 2.5f, 2, 4, 3.5f, 2.5f, 2};
-const float kWorldR[NP] = {5, 4.5f, 5, 3, 3.5f, 2.5f, 1, 3, 2, 1.8f, 1.2f, 3, 2, 1.8f, 1.2f, 4, 2.5f, 2, 1.2f, 4, 2.5f, 2, 1.2f};
+const float kWorldR[NP] = {5, 4.5f, 5, 3, 4.5f, 2.5f, 1, 3, 2, 1.8f, 1.2f, 3, 2, 1.8f, 1.2f, 4, 2.5f, 2, 1.2f, 4, 2.5f, 2, 1.2f};
 const int kGroup[NP] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 2, 2, 2, 0, 3, 3, 3, 0, 4, 4, 4};
-const int kTorsoPts[8] = {P_PELVIS, P_SPINE1, P_CHEST, P_NECK, P_LSH, P_RSH, P_LHIP, P_RHIP};
+const int kLowerPts[4] = {P_PELVIS, P_SPINE1, P_LHIP, P_RHIP};
+const int kUpperPts[5] = {P_SPINE1, P_CHEST, P_NECK, P_LSH, P_RSH};
 const int kHeadPts[4] = {P_NECK, P_HEAD, P_HTOP, P_HSIDE};
 
 // limb chains: root point (on the torso) and three more; the bone moved by each segment
@@ -80,14 +83,14 @@ struct Body {
     int nb; uint8_t* bones;
     int bi[B_COUNT];
     int parent[64];
-    int role[64];                  // 0 = left to the game, 1 = torso, 2 = head, 3 = limb segment
+    int role[64];                  // 0 = left to the game, 1 = hips, 2 = head, 3 = limb segment, 4 = chest
     Xf world0[64], local0[64];
     // points
     V3 p[NP], v[NP], p0[NP];
     V3 lastP[NP]; bool lastValid; double lastT;
     float invM[NP];
     float segLen[4][3];
-    Cluster torso, head;
+    Cluster torso, upper, head;    // torso = the hips piece, upper = the chest piece
     Q qBone[B_COUNT];              // rotation of each moved bone since the start
     // the body's own directions at the start: up, its left, its front
     V3 up0, left0, front0;
@@ -102,7 +105,7 @@ struct Body {
     // dying stumble: for a moment the body tries to stay up and steps to catch itself
     float muscleTime;              // how long the muscles last (0 = none)
     float legLen0[2];              // hip to ankle at the start (standing legs)
-    int stepFoot; float stepT; V3 stepFrom, stepTo; int steps;
+    int stepFoot; float stepT, stepDur, stepLift; V3 stepFrom, stepTo; int steps;
     bool planted[2]; V3 plantAnkle[2], plantToe[2];   // a foot standing on the floor stays where it is
     V3 snap[NP]; float snapTime; int stillCount;   // resting test: compare with a quarter second ago
     V3 startPelvis; float startHips;
@@ -197,7 +200,8 @@ bool Prepare(Body* b) {
         b->role[i] = 0;
     }
     if (b->parent[b->bi[B_PELVIS]] != -1) { Log("'%s': unexpected bone order - left to the game", b->name); return false; }
-    for (int k : kTorsoBones) b->role[b->bi[k]] = 1;
+    for (int k : kLowerBones) b->role[b->bi[k]] = 1;
+    for (int k : kUpperBones) b->role[b->bi[k]] = 4;
     b->role[b->bi[B_HEAD]] = 2;
     for (auto& c : kChains) for (int k = 0; k < 3; k++) b->role[b->bi[c.bone[k]]] = 3;
     if (!g_loggedSkeleton) { g_loggedSkeleton = true; Log("skeleton: %d bones", nb); }
@@ -263,10 +267,11 @@ void ShapeMatch(Body* b, Cluster& c) {
 
 // Rotation of each moved bone since the start, from the points now
 void UpdateBoneRotations(Body* b) {
-    for (int k : kTorsoBones) b->qBone[k] = b->torso.q;
+    for (int k : kLowerBones) b->qBone[k] = b->torso.q;
+    for (int k : kUpperBones) b->qBone[k] = b->upper.q;
     b->qBone[B_HEAD] = b->head.q;
     for (auto& c : kChains) {
-        Q par = b->torso.q;
+        Q par = c.arm ? b->upper.q : b->torso.q;
         for (int k = 0; k < 3; k++) {
             V3 d0 = Norm(b->p0[c.pt[k + 1]] - b->p0[c.pt[k]]);
             V3 pred = Rot(par, d0);
@@ -289,9 +294,10 @@ float RangeAt(const float* r, float ca, float sa) {   // elliptical blend of the
 }
 // Angle of a limb from straight down, and its direction around the body
 void LimbAngles(Body* b, const Chain& c, const V3& d, float* phi, float* ca, float* sa, V3* U, V3* F, V3* O) {
-    *U = Rot(b->torso.q, b->up0);
-    V3 L = Rot(b->torso.q, b->left0);
-    *F = Rot(b->torso.q, b->front0);
+    const Q& tq = c.arm ? b->upper.q : b->torso.q;
+    *U = Rot(tq, b->up0);
+    V3 L = Rot(tq, b->left0);
+    *F = Rot(tq, b->front0);
     *O = c.left ? L : -L;
     V3 down = -*U;
     float cd = Dot(d, down); cd = cd > 1 ? 1 : cd < -1 ? -1 : cd;
@@ -303,9 +309,29 @@ void LimbAngles(Body* b, const Chain& c, const V3& d, float* phi, float* ca, flo
 
 void JointLimits(Body* b) {
     UpdateBoneRotations(b);
+    // spine: the chest bends against the hips only so far, and twists only a little
+    {
+        V3 u0 = Norm(b->p0[P_NECK] - b->p0[P_SPINE1]);
+        V3 want0 = Rot(b->torso.q, u0);
+        V3 u = Norm(b->p[P_NECK] - b->p[P_SPINE1], want0);
+        float ang = Acos(Dot(u, want0)), lim = 35 * kDeg;
+        Q q;
+        bool turn = false;
+        if (ang > lim) { q = Partial(Swing(u, Norm(Rot(AxisAngle(Norm(Cross(want0, u), V3(1, 0, 0)), lim), want0))), kLimitK); turn = true; }
+        // twist: the shoulders' line against the hips' line
+        V3 sl = b->p[P_LSH] - b->p[P_RSH], hl = Rot(b->torso.q, Norm(b->p0[P_LSH] - b->p0[P_RSH]));
+        V3 sp = Norm(sl - u * Dot(sl, u), hl), hp = Norm(hl - u * Dot(hl, u), sp);
+        float tw = Atan2(Dot(Cross(hp, sp), u), Dot(hp, sp)), tl = 25 * kDeg;
+        if (tw > tl || tw < -tl) { q = Mul(AxisAngle(u, (tw > 0 ? tl - tw : -tl - tw) * kLimitK), q); turn = true; }
+        if (turn) {
+            V3 pv = b->p[P_SPINE1];
+            const int moved[] = {P_CHEST, P_NECK, P_LSH, P_RSH, P_HEAD, P_HTOP, P_HSIDE, P_LEL, P_LWR, P_LTIP, P_REL, P_RWR, P_RTIP};
+            for (int i : moved) b->p[i] = pv + Rot(q, b->p[i] - pv);
+        }
+    }
     // neck: head stays within a cone around the body's up direction
     {
-        V3 U = Rot(b->torso.q, b->up0);
+        V3 U = Rot(b->upper.q, b->up0);
         V3 hu = Norm(b->p[P_HTOP] - b->p[P_HEAD], U);
         float lim = kNeckCone * kDeg + b->neckExtra;
         float ang = Acos(Fmax(-1.f, Fmin(1.f, Dot(hu, U))));
@@ -320,8 +346,8 @@ void JointLimits(Body* b) {
         // and turns left / right only so far: compare the side of the head with where it would be
         // if the head had kept its starting turn relative to the body
         V3 hu2 = Norm(b->p[P_HTOP] - b->p[P_HEAD], U);
-        V3 hu0 = Rot(b->torso.q, Norm(b->p0[P_HTOP] - b->p0[P_HEAD]));
-        V3 ref = Rot(Swing(hu0, hu2), Rot(b->torso.q, Norm(b->p0[P_HSIDE] - b->p0[P_HEAD])));
+        V3 hu0 = Rot(b->upper.q, Norm(b->p0[P_HTOP] - b->p0[P_HEAD]));
+        V3 ref = Rot(Swing(hu0, hu2), Rot(b->upper.q, Norm(b->p0[P_HSIDE] - b->p0[P_HEAD])));
         V3 side = b->p[P_HSIDE] - b->p[P_HEAD];
         V3 sp = Norm(side - hu2 * Dot(side, hu2), ref), rp = Norm(ref - hu2 * Dot(ref, hu2), sp);
         float tw = Atan2(Dot(Cross(rp, sp), hu2), Dot(rp, sp));
@@ -400,6 +426,12 @@ void SelfCollide(Body* b) {
         if (kGroup[i] == 0) continue;
         for (int j = 0; j < NP; j++) {
             if (kGroup[j] == kGroup[i] || (kGroup[j] != 0 && j < i)) continue;
+            // hands and legs: a sagging knee would shovel a hanging hand upwards; they may overlap a little
+            if ((kGroup[i] == 1 || kGroup[i] == 2) && (kGroup[j] == 3 || kGroup[j] == 4)) continue;
+            if ((kGroup[j] == 1 || kGroup[j] == 2) && (kGroup[i] == 3 || kGroup[i] == 4)) continue;
+            // same for hands against the hips (hands hang right beside them)
+            bool hand = i == P_LWR || i == P_LTIP || i == P_RWR || i == P_RTIP;
+            if (hand && (j == P_PELVIS || j == P_LHIP || j == P_RHIP)) continue;
             V3 d = b->p[i] - b->p[j];
             float r = b->minDist[i][j];
             float l2 = Dot(d, d);
@@ -499,7 +531,8 @@ bool Activate(Body* b, bool byHit) {
             float r = kSelfR[i] + kSelfR[j], d0 = Len(b->p[i] - b->p[j]);
             b->minDist[i][j] = d0 < r ? d0 * 0.9f : r;
         }
-    InitCluster(b, b->torso, kTorsoPts, 8);
+    InitCluster(b, b->torso, kLowerPts, 4);
+    InitCluster(b, b->upper, kUpperPts, 5);
     InitCluster(b, b->head, kHeadPts, 4);
     // the body's own directions
     V3 U = Norm(b->p[P_CHEST] - b->p[P_PELVIS], V3(0, 1, 0));
@@ -566,7 +599,7 @@ bool Activate(Body* b, bool byHit) {
 // it is heading; remembered as a plane the point must stay in front of.
 // The point on the side of the head only fixes which way the head faces; the head's centre and top
 // meet walls and floors. (Pushing the side point would twist the head round against the neck.)
-inline bool Collides(int i) { return i != P_HSIDE; }
+inline bool Collides(int i) { return i != P_HSIDE && i != P_HTOP; }
 
 void FindContacts(Body* b, const V3* old) {
     for (int i = 0; i < NP; i++) {
@@ -614,7 +647,7 @@ V3 ComVelocity(Body* b) {
 void PlanStep(Body* b, float h) {
     float s = Muscle(b);
     if (b->stepFoot >= 0) {
-        b->stepT += h / 0.22f;
+        b->stepT += h / b->stepDur;
         if (b->stepT >= 1) { b->stepFoot = -1; b->steps++; }
         return;
     }
@@ -630,9 +663,14 @@ void PlanStep(Body* b, float h) {
     // the foot further behind the lean moves
     int foot = Dot(la - mid, dir) < Dot(ra - mid, dir) ? 0 : 1;
     V3 from = foot == 0 ? la : ra;
-    V3 shift = dir * (l + 4);
-    float sl = Len(shift); if (sl > 22) shift = shift * (22 / sl);
+    // dying people shuffle: short, uneven steps that barely leave the floor
+    uint32_t r = (uint32_t)(uintptr_t)b->chr * 2654435761u + b->steps * 40503u;
+    float r1 = ((r >> 8) & 255) / 255.f, r2 = ((r >> 16) & 255) / 255.f, r3 = ((r >> 24) & 255) / 255.f;
+    V3 side = Cross(V3(0, 1, 0), dir);
+    V3 shift = dir * (l * (0.8f + 0.4f * r1) + 2) + side * ((r2 - 0.5f) * 6);
+    float sl = Len(shift); if (sl > 18) shift = shift * (18 / sl);
     b->stepFoot = foot; b->stepT = 0; b->stepFrom = from; b->stepTo = from + shift;
+    b->stepDur = 0.22f + 0.14f * r3; b->stepLift = 1.5f + 2.5f * r1;
     b->planted[foot] = false;
 }
 
@@ -644,7 +682,8 @@ void Muscles(Body* b) {
     // limbs keep their starting pose relative to the torso (arms only a little)
     for (int ci = 0; ci < 4; ci++) {
         const Chain& c = kChains[ci];
-        float w = (c.arm ? 0.02f : 0.04f) * s;
+        if (c.arm) continue;                     // arms hang loose
+        float w = 0.04f * s;
         for (int k = 1; k < 4; k++) {
             int i = c.pt[k];
             if (!c.arm && k >= 2 && (b->stepFoot == ci - 2 || b->planted[ci - 2])) continue;
@@ -686,7 +725,7 @@ void Muscles(Body* b) {
             Q q = AxisAngle(axis * (1.0f / sa), ang);
             V3 piv = (b->p[P_LHIP] + b->p[P_RHIP]) * 0.5f;
             for (int i = 0; i < NP; i++) {
-                if (kGroup[i] == 3 || kGroup[i] == 4) continue;   // not the legs
+                if (kGroup[i] != 0) continue;   // the trunk and head only: arms just hang from the shoulders
                 b->p[i] = piv + Rot(q, b->p[i] - piv);
             }
         }
@@ -695,7 +734,8 @@ void Muscles(Body* b) {
     if (b->stepFoot >= 0) {
         const Chain& c = kChains[2 + b->stepFoot];
         float t = b->stepT > 1 ? 1 : b->stepT;
-        V3 want = b->stepFrom + (b->stepTo - b->stepFrom) * t + V3(0, 6 * Sin(t * kPi), 0);
+        float e = t * t * (3 - 2 * t);           // slow start and end
+        V3 want = b->stepFrom + (b->stepTo - b->stepFrom) * e + V3(0, b->stepLift * Sin(t * kPi), 0);
         V3 d = (want - b->p[c.pt[2]]) * (0.5f * s + 0.2f);
         b->p[c.pt[2]] += d;
         b->p[c.pt[3]] += d;
@@ -704,10 +744,10 @@ void Muscles(Body* b) {
 
 #ifdef RAG_HARNESS
 float TwistNow(Body* b) {
-    V3 U = Rot(b->torso.q, b->up0);
+    V3 U = Rot(b->upper.q, b->up0);
     V3 hu2 = Norm(b->p[P_HTOP] - b->p[P_HEAD], U);
-    V3 hu0 = Rot(b->torso.q, Norm(b->p0[P_HTOP] - b->p0[P_HEAD]));
-    V3 ref = Rot(Swing(hu0, hu2), Rot(b->torso.q, Norm(b->p0[P_HSIDE] - b->p0[P_HEAD])));
+    V3 hu0 = Rot(b->upper.q, Norm(b->p0[P_HTOP] - b->p0[P_HEAD]));
+    V3 ref = Rot(Swing(hu0, hu2), Rot(b->upper.q, Norm(b->p0[P_HSIDE] - b->p0[P_HEAD])));
     V3 side = b->p[P_HSIDE] - b->p[P_HEAD];
     V3 sp = Norm(side - hu2 * Dot(side, hu2), ref), rp = Norm(ref - hu2 * Dot(ref, hu2), sp);
     return Atan2(Dot(Cross(rp, sp), hu2), Dot(rp, sp)) / kDeg;
@@ -739,6 +779,8 @@ void UpdatePlants(Body* b) {
     for (int leg = 0; leg < 2; leg++) {
         const Chain& c = kChains[2 + leg];
         bool down = s > 0.15f && b->stepFoot != leg && (b->contact[c.pt[2]] || b->contact[c.pt[3]]);
+        // pulled away from it (shoved, or the body pushed by a wall): the foot slips
+        if (down && b->planted[leg] && Len(b->p[c.pt[0]] - b->plantAnkle[leg]) > b->legLen0[leg] * 1.03f) down = false;
         if (down && !b->planted[leg]) { b->plantAnkle[leg] = b->p[c.pt[2]]; b->plantToe[leg] = b->p[c.pt[3]]; }
         b->planted[leg] = down;
     }
@@ -766,7 +808,7 @@ void Step(Body* b, float h) {
     UpdatePlants(b);
     for (int it = 0; it < 6; it++) {
         Lengths(b); TWS("lengths");
-        if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); TWS("torso"); ShapeMatch(b, b->head); TWS("head"); }
+        if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); ShapeMatch(b, b->upper); TWS("torso"); ShapeMatch(b, b->head); TWS("head"); }
         if (!DBG_OFF(1)) JointLimits(b);
         TWS("limits");
         Muscles(b); TWS("muscles");
@@ -777,8 +819,9 @@ void Step(Body* b, float h) {
     }
     // finish on the hard rules: bone lengths and the rigid torso and head
     Lengths(b);
-    if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); ShapeMatch(b, b->head); }
+    if (!DBG_OFF(8)) { ShapeMatch(b, b->torso); ShapeMatch(b, b->upper); ShapeMatch(b, b->head); }
     KeepOut(b);
+    Lengths(b);   // limbs caught on an edge: a little into the surface beats a stretched arm
     // safety: a point the other parts dragged through a surface goes back to its near side
     if (!DBG_OFF(4)) {
         for (int i = 0; i < NP; i++) {
@@ -792,6 +835,7 @@ void Step(Body* b, float h) {
         }
     }
     TWS("safety");
+    Lengths(b);   // a point put back on the near side of a wall drags its limb along
     // speeds from the motion; points on a surface lose the push into it and slide with friction
     float slide = Pow(1 - g_rc.friction, h * 30);
     for (int i = 0; i < NP; i++) {
@@ -821,6 +865,12 @@ void Step(Body* b, float h) {
     mean *= 1.0f / m;
     float k = 1 - 3.0f * h; if (k < 0) k = 0;
     for (int i = 0; i < NP; i++) b->v[i] = mean + (b->v[i] - mean) * k;
+    // limp arms are heavy and slow: their swing against the shoulder dies away quickly
+    float ka = 1 - 8.0f * h; if (ka < 0) ka = 0;
+    for (int ci = 0; ci < 2; ci++) {
+        const V3 vs = b->v[kChains[ci].pt[0]];
+        for (int k2 = 1; k2 < 4; k2++) { V3& v = b->v[kChains[ci].pt[k2]]; v = vs + (v - vs) * ka; }
+    }
     b->simTime += h;
 }
 
@@ -842,9 +892,10 @@ void WritePose(Body* b) {
         if (r == 0) { w[i] = XMul(ReadXf(rec + 0x48), par); continue; }
         int k = 0;
         for (; k < B_COUNT; k++) if (b->bi[k] == i) break;
-        if (r == 1) {
-            w[i] = XRotate(b->world0[i], b->torso.q);
-            w[i].t = b->torso.com + Rot(b->torso.q, b->world0[i].t - b->torso.com0);
+        if (r == 1 || r == 4) {
+            const Cluster& cl = r == 1 ? b->torso : b->upper;
+            w[i] = XRotate(b->world0[i], cl.q);
+            w[i].t = cl.com + Rot(cl.q, b->world0[i].t - cl.com0);
         } else if (r == 2) {
             w[i] = XRotate(b->world0[i], b->head.q);
             w[i].t = b->head.com + Rot(b->head.q, b->world0[i].t - b->head.com0);
