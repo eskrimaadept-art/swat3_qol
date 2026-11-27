@@ -59,7 +59,7 @@ the original game hides "Stack Up"; the QoL mod puts it back on key 9.)
 | `Move To`, `Move To Position`, `MOVETO <pathnode>` | Move to the pointed-at spot (on a navigation node) |
 | `Move To Cover`, `CoverCmd` | Move to cover / cover an area or doorway (`Cover Entrance`, `Cover Exits`) |
 | `Move To Open`, `Move To Clear` | Move to a door and then open it / clear through it |
-| Stack (Stack Up) | Line up on both sides of a door, ready to enter |
+| (Stack Up, menu item) | Line up on both sides of a door, ready to enter |
 | `ClearCmd`, `Open To Clear`, `OPEN_DOOR_LEFT/RIGHT/CENTER` | Open and clear (which side the door is opened from) |
 | `BreachCmd`, `BreachClear` | Breach (force the door) and clear |
 | `BreachBangCmd`, `BreachBang` | Breach, flashbang, clear |
@@ -176,13 +176,6 @@ versions for more than one person.
 
 **[suggestion]** Keep a per-person record (seen, complied, secured, down, dead, evacuated, reported)
 and drive both the report menu and the end-of-mission check from it.
-
-## 7. What the QoL mod had to fix (useful lessons)
-
-- The command menu opened at the top level; players wanted it to open straight at the selected team's
-  orders, with the reports that apply right now listed first.
-- Switching teams needed a quick key with a visible confirmation.
-- Restraining needed a "look and press interact" shortcut instead of digging through the menu.
 
 ---
 
