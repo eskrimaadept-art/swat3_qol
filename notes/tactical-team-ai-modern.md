@@ -216,6 +216,126 @@ Either way:
   each lead to a re-plan, a report to the player, or a simpler fallback.
 - Timeouts on every step, so the team never freezes.
 
+## 4b. Element planner (HTN) in detail
+
+The element commander uses a **hierarchical task network (HTN) planner**. It takes a high-level
+goal ("clear this room", "clear this floor", "rescue the hostage in the office") and breaks it down,
+step by step, into tasks the two teams can run as playbooks.
+
+### What the planner knows: the world state
+
+A small, plain snapshot, rebuilt from team memory whenever the planner runs:
+
+- **Rooms:** cleared or not, when they were last seen, people known inside (armed, hostage, complying), threat level.
+- **Doors:** which rooms each connects, open, closed or locked, whether it has been checked, whether it is trapped (if known), and which sides are stackable.
+- **Teams:** where they are, status (ready, busy, hurt, down), what they carry (flashbangs, gas, charges, lockpicks, a camera for under doors).
+- **Element:** mode (stealth or dynamic), the player's standing orders, any rooms or doors the player has reserved for himself.
+
+The planner works on this copy, never on the live game, so planning is safe and cheap.
+
+### Tasks
+
+- **Primitive tasks** are the playbooks the team coordinator already runs: stack, check door, pick
+  lock, breach, throw device, enter and clear, hold, cover, restrain, move to, report. Each has:
+  - **conditions:** what must be true to use it
+  - **effects:** what it makes true in the copied world state
+  - **cost:** time, noise and risk
+- **Compound tasks** are bigger goals with several **methods**, ways to break them down, tried in
+  order of preference.
+
+### Example methods
+
+```
+ClearRoom(R)
+  method "already safe":    R cleared recently                    -> nothing
+  method "open doorway":    a door to R is open                   -> EnterAndClear(team, door)
+  method "stealth":         mode = stealth, door closed           -> CheckDoor; GainEntryQuiet; EnterAndClear
+  method "dynamic":         mode = dynamic                        -> GainEntryLoud; [Device]; EnterAndClear
+  method "two-door entry":  R has 2 usable doors, both teams free -> Team A takes door 1, Team B door 2,
+                                                                     both stack, then a synchronised entry
+
+GainEntryQuiet(door)
+  method "unlocked":  not locked                    -> Open
+  method "pick":      locked, has lockpick          -> PickLock; Open
+  method "fallback":  locked, no lockpick           -> ask the player, or switch to GainEntryLoud if allowed
+
+GainEntryLoud(door)
+  method "kick / ram":  normal door                 -> Breach(manual)
+  method "shotgun":     has breaching rounds        -> Breach(shotgun)
+  method "charge":      has a charge, door is heavy -> PlaceCharge; Breach(explosive)
+
+Device (optional step)
+  method "bang":   people likely inside, has flashbang, no hostage near the door -> Throw(flashbang)
+  method "gas":    barricaded suspect suspected, has gas                         -> Throw(gas)
+  method "none":   room likely empty, or stealth                                 -> nothing
+
+ClearArea(list of rooms)
+  -> order the rooms by a route (nearest first, never leaving an uncleared room behind the team),
+     then ClearRoom for each, alternating teams so one covers while the other enters
+```
+
+### Choosing between methods
+
+- Methods are tried in a **preference order**, so the plan is predictable and readable.
+- Add a **cost check** where it matters. Sum the cost of each method's steps (time, noise, risk to
+  officers, risk to hostages) and pick the cheapest that works.
+- The mode changes the weights. Stealth makes noise very expensive, dynamic makes time expensive.
+- **Player standing orders** act as rules, not suggestions. "No explosives" removes those methods.
+  "Red holds this door" keeps Red out of the plan.
+
+### Running the plan
+
+1. The planner outputs an ordered list of primitive tasks, each assigned to a team. Synchronised
+   steps are marked ("both teams stacked → then entry on a go").
+2. The element commander hands each team its next task and waits for **done** or **failed**
+   events.
+3. Before each task starts, its conditions are **checked again** against the current world. If they
+   no longer hold, **re-plan** from the current state.
+4. **Interrupts** also cause a re-plan:
+   - contact
+   - officer down
+   - a door turns out locked or trapped
+   - the player gives a new order
+   - a hostage is spotted
+
+   Plans are short, so re-planning costs almost nothing.
+5. Keep a **plan cooldown** (e.g. at most once a second per element, unless something urgent
+   happens) so the team doesn't flip-flop between plans.
+
+### Working with the player
+
+- **Player-led element:**
+  - A direct order like "Red, breach, bang and clear this door" becomes a one-step goal. The planner
+    only fills in the details: who stacks where, which breach the kit allows, and fallbacks if the
+    door is locked.
+  - The player can also give **bigger orders**, such as "Blue, clear the hallway rooms". The planner
+    then builds the sequence and reports progress.
+- **Show the plan:** a short readout ("Blue: checking door 2, then pick lock, then clear office"),
+  plus markers on the map, so the player understands what the team is about to do and can
+  cancel it.
+- **Asking instead of guessing:** when a method needs something only the player should decide (use
+  explosives near a hostage, split the element), the planner pauses and asks with a one-key prompt.
+
+**AI-led element** (a second element, co-op stand-in or test bot):
+- The same planner, given a mission-level goal: "clear the building", "reach the hostage",
+  "secure the exits".
+- It chooses entries, splits teams and orders rooms by itself.
+
+### Performance
+
+- The world snapshot holds a few dozen rooms and doors, and plans are a few levels deep, usually
+  under 30 steps. Planning takes well under a millisecond.
+- Plan only on events (new order, task done or failed, interrupt), never every frame.
+- At most two elements are planning, so the planner adds nothing noticeable to the 50-character
+  budget.
+
+### Debugging
+
+- Log every plan: the goal, which methods were tried and why each was rejected, the final steps
+  and their costs.
+- Have an on-screen plan view per element. Most "the AI did something dumb" reports end up being
+  answered by reading this log.
+
 ## 5. Rules of engagement as a policy layer
 
 Keep "may I shoot" out of the behaviour trees. A single **ROE check** that any branch calls:
