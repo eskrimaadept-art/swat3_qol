@@ -296,12 +296,52 @@ A light **director** watches the whole mission, without cheating the rules:
 
 ## 10. Performance budget
 
-- Perception: stagger checks, and give each character a few ray casts per tick, not per frame.
-- Tactical queries: limit candidates (~50-150), spread across frames, and cache per room.
-- Area knowledge painting: cast a fan of a few rays per officer per tick, or test the precomputed
-  visibility of threat points.
-- Re-plan on events, not every frame.
-- Target: the whole AI under ~2 ms per frame with 5 officers and ~15 suspects or civilians.
+**Scale to design for:** up to **50 AI characters** in a mission (officers, suspects, civilians,
+hostages); the biggest levels will have about 35-40. Target: the whole AI under **~2 ms per frame**
+at 50 characters on a mid-range PC.
+
+**Thinking rate**
+- Behaviour trees and utility scoring tick at ~10 Hz, staggered so characters don't all think on
+  the same frame. Movement and aiming still update every frame.
+- Re-plan and re-sort lists on events (door opened, contact, officer down), not on a timer.
+- **Activity levels** per character, set by distance in rooms from the nearest officer:
+  - Active (same or next room): full rate.
+  - Nearby (2-3 rooms away): ~2-4 Hz, simplified perception.
+  - Far: ~1 Hz, no sight checks, only sound events and scripted routines.
+
+**Perception** (the costliest part, because it grows with characters x characters)
+- Only consider targets in the same or neighbouring rooms (rooms know their neighbours).
+- Cheap rejects before any ray: distance, outside view cone, behind a closed door.
+- Each character re-checks each remaining target 3-5 times a second, spread across frames, with
+  at most 2-3 rays per check (head, chest, hips; stop at the first hit).
+- Use a spatial grid or the room lists to find nearby characters. Never loop over all 50 for all 50.
+
+**Area knowledge and threat points**
+- At level load or generation, precompute a **visibility table**: which floor patches and threat
+  points can see each other. Store it per room, plus doorway links. At runtime "what does this
+  officer see?" is a lookup plus a view-cone test, not ray casts.
+- Only update rooms that contain or border an officer.
+
+**Tactical queries**
+- At most ~50-150 candidates per query. Filter cheap tests first (distance, reserved) and
+  line-of-sight last, using the visibility table where possible.
+- Spread a query across 2-3 frames. Cache results per room and reuse them until something changes.
+- Limit to a few queries in flight at once, in a queue, with officers first.
+
+**Navigation**
+- Path requests go through Godot's navigation server, a handful per frame at most, queued.
+- Re-path only when the destination or a door state changes.
+
+**Language**
+- Write decision logic (trees, playbooks, utility) in GDScript.
+- Keep the hot loops (visibility precompute, query scoring, perception filtering) in small separate
+  modules, so they can move to C# or C++ (GDExtension) if profiling shows they need to.
+
+**Measure**
+- Have a built-in profiler overlay: AI ms per frame split into perception, queries, trees and navigation.
+- Keep a stress-test level with 50 characters all alerted at once. It must stay inside the budget.
+- If a web export is ever wanted, assume half the budget (single core, slower). Lean on the
+  activity levels and precomputed tables.
 
 ## 11. Suggested build order
 
