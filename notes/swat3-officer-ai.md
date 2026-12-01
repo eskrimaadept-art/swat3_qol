@@ -177,6 +177,85 @@ versions for more than one person.
 **[suggestion]** Keep a per-person record (seen, complied, secured, down, dead, evacuated, reported)
 and drive both the report menu and the end-of-mission check from it.
 
+## 7. Threat points and how officers pick what to look at (from the code)
+
+**[exe, read from the disassembled swat.exe]** This section comes from reading the program's machine
+code, not from guessing at names. Addresses are for swat_original.exe (GOG), in case anyone checks.
+
+**The map's hidden AI layer.** A level is split into *cells* (roughly rooms / hall sections). Each
+cell knows its doorways (to neighbouring cells) and holds a list of up to 100 placed points. The map
+also contains `threatnode` objects; on load the game checks each one sits inside a valid cell.
+
+**Each team gets its own "things to check" list per room** (cell code at 0x4ccc90). It is rebuilt
+from where the team is standing and holds positions with an importance number. The higher the
+number, the sooner it gets checked. Values from the game's AI settings:
+
+| Entry | Importance |
+|---|---|
+| Doorway into a neighbouring room the team cannot see into | 7.0 (`ThreatOpenDoor`) |
+| Placed points in the room (threat points) | 6.9 (`ThreatNode`) |
+| Special door case | 6.8 (fixed in the program) |
+| Doorway into a neighbouring room that can be seen into | 3.0 or 5.0 |
+| The spot the order was given on, or a person seen | 3.0 (`Threat`) |
+| Non-threat (e.g. a civilian) | 2.0 (`NonThreat`) |
+
+Rules found in the list code:
+- The list is kept **sorted**: highest importance first, nearer first when two are equal. No
+  duplicates (points within a small distance of each other count as the same point).
+- Points **too close to the team** when the list is built are left out (they count as already seen).
+- Points along the path the team already walked are pre-marked as checked.
+- Each officer takes **the first entry not yet checked**, goes to look at / cover it, and marks it
+  done. The room is clear when nothing is left.
+
+**Picking where to stand** (position scorer at 0x4cd430, cover picker at 0x4fb220). The game looks at
+the small grid squares around the officer (within `ClearRadius`, `ViewRadius` or `CoverRadius`
+squares) and gives each one a score (lower is better), roughly:
+
+```
+score = distance from the square to the thing to look at
+        (halved if the square is on the preferred side)
+      - 0.75 x distance the officer would move
+      + big penalty if another officer is standing or heading within CharacterClearance
+      + penalty if the square is very close to where the officer already is
+```
+Squares are skipped if the officer cannot see the target from there, if it is out of range, or if
+it is farther away than the target itself. The best few are kept in a sorted list and the officer
+takes the top one. `CoverDistance` (1200) limits how far an officer will go for cover.
+
+**Where the variety between playthroughs comes from**
+
+There is **no dice roll** in the officers' "what to check" list or in their choice of spot. The same
+inputs would give the same clear. The inputs are what change:
+1. **Where the team is when the list is built.** Distance breaks ties, and points too close are dropped,
+   so stacking on the other side of a door or arriving a step later changes the order.
+2. **Door states.** An unseen doorway is 7.0 but becomes 3.0 or 5.0 once it can be seen into, so who
+   opened what, and when, reshuffles the list.
+3. **Officers avoid each other's spots.** Whoever picks first takes the best spot, so the second officer's
+   choice depends on timing.
+4. **People.** A seen person goes on the list (3.0), and handling them interrupts clearing. Suspect and
+   civilian placement is randomised, and the suspect AI uses the dice a lot (random hiding spots,
+   random wander points, percentage rolls for reactions). That randomness ripples into what the
+   officers do.
+
+The officers' own random rolls that were found are almost all speech variety (which line they say),
+plus a couple of small ones in movement and in suspect handling.
+
+**AI settings and their default values** (read by the game at start; distances are multiplied by
+2/3 into game units, times are in milliseconds):
+`ClearingDistance 270, CoverDistance 1200, MinThreatRange 81, CharacterProximity 54,
+CharacterClearance 36, PositionRatingCheckDistance 54, MaxViewRange 1000, LeanDistance 81,
+FiringBlindRange 240, ThrowDistance 300, BangRoomThrow 40, FlashbangDelay 500, GasDelay 2000,
+StateChangeDelay 10000, SeenDelay 2000, NotSeenDelay 10000, StressDelay 4000, RestraintWait 10000,
+ClearRadius 5 / ViewRadius 4 / CoverRadius 3 (grid squares, limited to 2..7)`.
+Noise loudness: `StealthOpenDoor 5, NormalOpenDoor 10, DynamicOpenDoor 25, BlowOpenDoor 200,
+ShootOpenDoor 120, Flashbang 150, Gas 30, YellAtSuspect 45, Speak 15, Walk 3, Run 10`, fading by
+`DecayPerSecond 5` and with distance (`UnitsPerSoundDecay 75`).
+
+**[suggestion]** For a new game: give each room a list of threat points (hand-placed, or generated at
+corners, doorways and behind furniture for procedural levels), sort them by importance and distance
+from the team, and have each officer claim the top unclaimed one. Add a small random tiebreak if you
+want more variety than SWAT 3 has.
+
 ---
 
 Sources on the game's behaviour:
