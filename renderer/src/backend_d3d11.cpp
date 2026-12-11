@@ -921,7 +921,8 @@ void Blit(Tex* t, int texW, int texH, const RECT& src, const RECT& dst, bool ble
     LOCKED;
     if (!g_ready || !t) return;
     bool stretch = (src.right - src.left) != (dst.right - dst.left) || (src.bottom - src.top) != (dst.bottom - dst.top);
-    bool smooth = g_cfg.smoothUI && (stretch || g_scale != floor(g_scale));
+    bool smooth = g_cfg.smoothUI &&
+        (stretch || g_scale != (double)(int)g_scale);
     // Transparent (colour key) texels have alpha 0. Scaled smoothly, edges get in-between alpha:
     // blend them, so outlines and letters keep their shape; unscaled, a plain cut-off is exact.
     Pipe p; Pipe2D(p, t, blend || smooth, true, smooth);
