@@ -49,6 +49,9 @@ void Present();
 void OverlayClear();
 void OverlayAdd(Tex* t, int x, int y, int w, int h);
 void SetPresentCallback(void (*fn)());
+void SetWorldCallback(void (*fn)());                          // called when the 3D world is drawn, before edge smoothing
+void SaveState();                                             // the Direct3D 6 state, around drawing of our own
+void RestoreState();
 void TraceState();
 
 // ambient occlusion (soft shading where surfaces meet), applied between the 3D world and the HUD

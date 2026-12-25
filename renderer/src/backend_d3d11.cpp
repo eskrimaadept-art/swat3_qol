@@ -1154,9 +1154,16 @@ static void PostWorld() {
     LogOnce("post", "post effects: FXAA %d, sharpening %d%%", fx, g_cfg.sharpen);
 }
 
+static void (*g_worldFn)();
+void SetWorldCallback(void (*fn)()) { g_worldFn = fn; }
+static GameState g_saved;
+void SaveState() { LOCKED; g_saved = g_gs; }
+void RestoreState() { LOCKED; g_gs = g_saved; }
+
 void WorldDone() {
     if (g_cfg.ambientOcclusion) ApplyAO();
     LOCKED;
+    if (g_worldFn && g_ready && g_worldDrawn) g_worldFn();
     PostWorld();
 }
 

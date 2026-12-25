@@ -83,6 +83,7 @@ static const Option kGraphics[] = {
     {"COLOR", &g_cfg.saturation, "Display", "Saturation", RANGE(0, 200, 10, "%d%%"), nullptr},
     {"GAMMA", &g_cfg.gamma, "Display", "Gamma", RANGE(50, 200, 5, "%d%%"), nullptr},
     {"SMOOTH MENUS", &g_cfg.smoothUI, "Display", "SmoothUI", LIST(kOnOff), nullptr},
+    {"SHOW WEAPON", &vm::g_vm.on, "Viewmodel", "Show", LIST(kOnOff), nullptr},
 };
 static const Option kController[] = {
     {"CONTROLLER", &g_pad.on, nullptr, nullptr, LIST(kOnOff), pad::Save},
@@ -94,7 +95,7 @@ static const Option kController[] = {
     {"RUN AT FULL TILT", &g_pad.run, nullptr, nullptr, LIST(kOnOff), pad::Save},
 };
 enum { P_GRAPHICS, P_CONTROLLER, P_BUTTONS, P_COUNT, P_MISSIONS = P_COUNT };
-static const int kRows[P_COUNT] = {15, 7, 16};
+static const int kRows[P_COUNT] = {16, 7, 16};
 static const char* const kBack[P_COUNT] = {"swopt_graphics", "swopt_controller", "swopt_buttons"};   // background pictures
 
 static void ValueText(const Option& o, char* out, int n) {
@@ -281,6 +282,7 @@ static void Command(const char* a) {
             g_cfg.fullscreen = d.fullscreen; g_cfg.vsync = d.vsync; g_cfg.fpsLimit = d.fpsLimit; g_cfg.fov = d.fov; g_cfg.drawDistance = d.drawDistance;
             g_cfg.msaa = d.msaa; g_cfg.fxaa = d.fxaa; g_cfg.anisotropy = d.anisotropy; g_cfg.mipmaps = d.mipmaps; g_cfg.sharpen = d.sharpen;
             g_cfg.contrast = d.contrast; g_cfg.saturation = d.saturation; g_cfg.gamma = d.gamma; g_cfg.smoothUI = d.smoothUI;
+            vm::g_vm.on = 0;
             g_ao = d.ambientOcclusion ? d.aoStrength : 0;
             for (auto& o : kGraphics) if (o.key) IniWriteInt(o.sec, o.key, *o.val);
             AOChanged();

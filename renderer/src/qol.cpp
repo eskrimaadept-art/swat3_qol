@@ -283,6 +283,7 @@ void OverlayImage(const uint32_t* px, int w, int h, int x, int y) {
 // ---- per frame ----------------------------------------------------------------------------
 static void OnPresent() {
     pages::FrameEnd();
+    vm::NewFrame();
     rig::Frame();
     bool hud = g_hudFrame;
     g_hudFrame = false;
@@ -337,6 +338,7 @@ void QolInstall() {
     menu::Init();
     shell::Init();
     qc::Init();
+    vm::Init();
     Log("nametags: %s (max distance %d, text size %d)", q.tagsOn ? "on" : "off", q.tagsMaxDist, q.tagsTextSize);
     HookCallbacks cb;
     cb.freezeCursor = FreezeCursor;

@@ -74,6 +74,15 @@ bool Interact(bool down);                // the interact key; true = used for re
 bool OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp);
 }
 
+// ---- arms and weapon before the camera (viewmodel.cpp) --------------------------------------
+namespace vm {
+struct Config { int on = 0; };
+extern Config g_vm;
+void Init();
+void NewFrame();
+void Tune(const char* numbers);          // test rig
+}
+
 // ---- controller (pad.cpp) ------------------------------------------------------------------
 struct PadConfig {
     int on = 1, speed = 100, speedV = 70, invert = 0, deadzone = 20, swapSticks = 0, run = 1, bind[16] = {};

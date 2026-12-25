@@ -1,3 +1,12 @@
+SWAT 3 Direct3D 11 renderer 0.22.0
+==================================
+New: SHOW WEAPON (Options, GRAPHICS; off at first) shows your own arms and weapon in front of you, as in
+newer shooters.
+  - Uses the officer and weapon models installed in the game, so model mods show up too.
+  - The game's own reload and weapon change movements, plus recoil, muzzle flash and a little sway.
+  - First version, set up for the M4. Pistols work too; other weapons show, but their position is untested.
+  - Hidden while zoomed in, while the pause menu is open, and while holding grenades or tools.
+
 SWAT 3 Direct3D 11 renderer 0.21.0
 ==================================
 New: mission planning for custom missions (Ops, Mission, Gear and Weapons, in every game type) is redrawn

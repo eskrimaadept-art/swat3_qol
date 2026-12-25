@@ -571,6 +571,15 @@ static void ScreenWrite(const RECT& r, const uint32_t* argb, int pitchPx) {
     be::Blit(cache[pick].t, w, h, s, r, false);
 }
 
+bool FrontUseTexture(void* t) {
+    if (!Readable(t, sizeof(SurfTex))) return false;
+    Surface* s = ((SurfTex*)(IDirect3DTexture2*)t)->s;
+    if (!Readable(s, sizeof(Surface))) return false;
+    be::Tex* x = s->Gpu(false, true);
+    if (!x) return false;
+    be::SetTexture(0, x, false);
+    return true;
+}
 uint32_t SurfacePixel(void* s_, int x, int y) {
     Surface* s = (Surface*)s_;
     if (!s || !s->bits || x < 0 || y < 0 || x >= s->w || y >= s->h) return 0;

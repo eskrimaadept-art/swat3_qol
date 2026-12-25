@@ -133,7 +133,9 @@ static void HookSetMode() {
 // The camera setup calls FUN_00579030(camera, a, b, verticalFov). The game's own vertical field
 // of view is 60 degrees; zoomed views (scopes, Optiwand) pass less. We scale all of them by the same
 // factor, so the chosen horizontal field of view applies to the normal view and zoom keeps working.
+float g_rawVfov = 1.0471976f;
 static float ScaleFov(float vfov) {
+    g_rawVfov = vfov;
     int fov = g_cfg.fov;
     if (fov > 0) {
         uint8_t* engine = Readable((void*)0x6cad10, 4) ? *(uint8_t**)0x6cad10 : nullptr;
