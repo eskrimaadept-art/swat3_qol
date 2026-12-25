@@ -1,3 +1,12 @@
+SWAT 3 Direct3D 11 renderer 0.20.0
+==================================
+New: Options, Graphics, Controller, Keyboard Mapping, Custom Chat, the mission list and New / Restore
+Career are redrawn at the screen's own resolution, over a picture that fills the whole screen. Text and
+buttons on the other menu screens are sharper too.
+  - Put a wide picture named swat3d11_settings.jpg next to swat.exe. Without it, the main menu's
+    picture (swat3d11_menu.jpg) is used, darker. With neither, or with ModernMenu=0 in swat3d11.ini,
+    you get the original screens. No pictures are included.
+
 SWAT 3 Direct3D 11 renderer 0.19.1
 ==================================
 Fixed: after Options from the pause menu, the pointer was in the wrong place in the pause menu and

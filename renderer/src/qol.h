@@ -115,10 +115,22 @@ const Target* BackTarget();
 bool PromptOpen();
 bool OnMainMenu();
 void CursorPolled(int x, int y);         // where the game thinks the pointer is
-bool OnBlit(void* src, int srcW, int srcH, const RECT& dst);
+bool OnBlit(void* src, int srcW, int srcH, const RECT& srcRect, const RECT& dst);
+bool LoadPicture(const char* path, Art* out);
+bool HaveArt();                          // redrawn menus are on
+void DrawArt(be::Tex* t, int w, int h, int sides);
 int ButtonCommand(const char* start);    // the number after this command, for the control under the pointer; -1 = none
 void ShowOnlySprite(const char* prefix, const char* name);   // of the top page's pictures with this prefix
 void DrawFocus();                        // per frame
+}
+
+// ---- menu pages redrawn at full resolution (pages.cpp) ------------------------------------
+namespace pages {
+bool Background();
+bool OnBlit(void* src, int srcW, int srcH, const RECT& s, const RECT& d);
+bool OnFill(const RECT& d);
+void Flush();                            // text still waiting to be drawn
+void FrameEnd();
 }
 
 // ---- pages in the game's options menu (options.cpp) ----------------------------------------

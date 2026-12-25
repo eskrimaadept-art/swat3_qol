@@ -282,6 +282,7 @@ void OverlayImage(const uint32_t* px, int w, int h, int x, int y) {
 
 // ---- per frame ----------------------------------------------------------------------------
 static void OnPresent() {
+    pages::FrameEnd();
     rig::Frame();
     bool hud = g_hudFrame;
     g_hudFrame = false;

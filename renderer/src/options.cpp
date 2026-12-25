@@ -165,7 +165,7 @@ static void Build(int page) {
     if (page == P_CONTROLLER) TextButton(371, 300, "CHANGE BUTTONS", "swopt open 2");
     if (page == P_CONTROLLER) {
         Text(113, 360, 740, "hel_11pt_gray_general_text", pad::Connected() ? "Controller found." : "No controller found. PlayStation controllers need Steam Input or DS4Windows.", 0);
-        Text(113, 382, 740, "hel_11pt_gray_general_text", "In a mission: left stick moves, right stick looks. In menus: D-pad or left stick picks, A chooses, B goes back.", 0);
+        Text(113, 382, 740, "hel_11pt_gray_general_text", "In missions, left stick moves and right stick looks. In menus, A chooses and B goes back.", 0);
         Text(113, 404, 740, "hel_11pt_gray_general_text", "Command menu: D-pad or right stick picks a line, A or right trigger gives the order, B closes it.", 0);
     }
     if (page == P_GRAPHICS) Text(210, 532, 600, "hel_11pt_gray_general_text", "Changes are saved at once.", 0);

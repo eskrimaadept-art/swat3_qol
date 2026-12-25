@@ -353,14 +353,30 @@ static void DrawItem(int m, int state) {
 void CursorPolled(int x, int y) { g_curX = x; g_curY = y; }
 
 // Every picture the game copies to the screen; true = we drew something else (or nothing) instead.
-bool OnBlit(void* src, int srcW, int srcH, const RECT& d) {
+bool HaveArt() { return Modern(); }
+// A picture over the whole screen, cut to fit; the game's part of the screen and the bars beside it.
+void DrawArt(be::Tex* t, int aw, int ah, int sides) {
+    be::Mapping m = be::GetMapping();
+    int ow, oh; be::GetOutputSize(&ow, &oh);
+    double k = ow / (double)aw > oh / (double)ah ? ow / (double)aw : oh / (double)ah;
+    double ax = (ow - aw * k) / 2, ay = (oh - ah * k) / 2;
+    be::SetBackdrop(t, (float)ax, (float)ay, (float)(aw * k), (float)(ah * k), sides);
+    double u0 = (m.offX - ax) / k, v0 = (m.offY - ay) / k, u1 = (m.offX + 800 * m.scale - ax) / k, v1 = (m.offY + 600 * m.scale - ay) / k;
+    RECT s = {(LONG)(u0 * 16 + 0.5), (LONG)(v0 * 16 + 0.5), (LONG)(u1 * 16 + 0.5), (LONG)(v1 * 16 + 0.5)}, all = {0, 0, 800, 600};
+    if (sides == 255) be::Blit(t, aw * 16, ah * 16, s, all, false);
+}
+bool OnBlit(void* src, int srcW, int srcH, const RECT& sr, const RECT& d) {
     int w = d.right - d.left, h = d.bottom - d.top;
     if (srcW == 32 && srcH == 32 && w <= 32 && h <= 32) {          // the pointer
         if (d.left == g_curX && d.top == g_curY) g_cursorSurf = src;
+        pages::Flush();
         return src == g_cursorSurf && pad::HidePointer();
     }
     int vw, vh; be::GetVirtualMode(&vw, &vh);
-    if (vw != 800 || vh != 600 || ctx::InGame()) return false;
+    if (vw != 800 || vh != 600) return false;
+    if (w >= 800 && h >= 600 && srcW == 800 && srcH == 600 && pages::Background()) return true;
+    if (pages::OnBlit(src, srcW, srcH, sr, d)) return true;
+    if (ctx::InGame()) return false;
     if (w >= 800 && h >= 600 && srcW == 800 && srcH == 600) {      // a screen's background
         static void* menuPicture;
         g_scanTick = 0; Targets();
@@ -370,15 +386,8 @@ bool OnBlit(void* src, int srcW, int srcH, const RECT& d) {
         // A page over the main menu: the game made one picture of the darkened menu and the page.
         // Keep it, and continue the picture to its left and right.
         bool page = src != menuPicture;
-        be::Mapping m = be::GetMapping();
-        int ow, oh; be::GetOutputSize(&ow, &oh);
-        double k = ow / (double)g_art.w > oh / (double)g_art.h ? ow / (double)g_art.w : oh / (double)g_art.h;
-        double ax = (ow - g_art.w * k) / 2, ay = (oh - g_art.h * k) / 2;
-        be::SetBackdrop(g_artTex, (float)ax, (float)ay, (float)(g_art.w * k), (float)(g_art.h * k), page ? 164 : 255);
+        DrawArt(g_artTex, g_art.w, g_art.h, page ? 164 : 255);
         if (page) return false;
-        double u0 = (m.offX - ax) / k, v0 = (m.offY - ay) / k, u1 = (m.offX + 800 * m.scale - ax) / k, v1 = (m.offY + 600 * m.scale - ay) / k;
-        RECT s = {(LONG)(u0 * 16 + 0.5), (LONG)(v0 * 16 + 0.5), (LONG)(u1 * 16 + 0.5), (LONG)(v1 * 16 + 0.5)}, all = {0, 0, 800, 600};
-        be::Blit(g_artTex, g_art.w * 16, g_art.h * 16, s, all, false);
         return true;
     }
     if (g_restyle) for (int m = 0; m < kItemCount; m++) {
@@ -402,7 +411,7 @@ static int __fastcall OnSolid(void* self, void*, uint32_t handle, POINT* p) {
 }
 
 // A picture file through Windows' own GDI+ (jpg, png, bmp)
-static bool LoadPicture(const char* path, Art* out) {
+bool LoadPicture(const char* path, Art* out) {
     HMODULE g = LoadLibraryA("gdiplus.dll");
     if (!g) return false;
     struct StartIn { UINT32 ver; void* cb; BOOL a, b; } in = {1, nullptr, FALSE, FALSE};

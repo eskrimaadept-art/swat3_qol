@@ -571,6 +571,12 @@ static void ScreenWrite(const RECT& r, const uint32_t* argb, int pitchPx) {
     be::Blit(cache[pick].t, w, h, s, r, false);
 }
 
+uint32_t SurfacePixel(void* s_, int x, int y) {
+    Surface* s = (Surface*)s_;
+    if (!s || !s->bits || x < 0 || y < 0 || x >= s->w || y >= s->h) return 0;
+    int b = s->fmt.bpp / 8;
+    return ConvFor(s->fmt).ToARGB(ReadPx(s->bits + (size_t)y * s->pitch + (size_t)x * b, s->fmt.bpp));
+}
 static uint32_t FillToARGB(Surface* s, uint32_t raw) { return ConvFor(s->Screen() ? kFmt565 : s->fmt).ToARGB(raw) | 0xff000000; }
 
 static HRESULT DoBltImpl(Surface* dst, RECT* dr, Surface* src, RECT* sr, DWORD f, DDBLTFX* fx);
@@ -585,6 +591,7 @@ static HRESULT DoBltImpl(Surface* dst, RECT* dr, Surface* src, RECT* sr, DWORD f
     if (Tracing()) TraceLog("BLT kind %d <- %d flags %lx dst %ld,%ld-%ld,%ld", dst->kind, src ? src->kind : -1, f, d.left, d.top, d.right, d.bottom);
     if (f & DDBLT_COLORFILL) {
         uint32_t raw = fx ? fx->dwFillColor : 0;
+        if (dst->Screen() && dst->kind != K_PRIMARY && pages::OnFill(d)) return DD_OK;
         if (dst->Screen()) { be::Fill(&d, FillToARGB(dst, raw)); if (dst->kind == K_PRIMARY) PresentFrame(); return DD_OK; }
         if (!dst->bits) return DD_OK;
         int b = dst->fmt.bpp / 8;
@@ -612,7 +619,7 @@ static HRESULT DoBltImpl(Surface* dst, RECT* dr, Surface* src, RECT* sr, DWORD f
     if (dst->Screen() && !src->Screen()) {
         ClipRects(d, s, dst->w, dst->h, src->w, src->h, stretch);
         if (d.right > d.left && d.bottom > d.top) {
-            if (!shell::OnBlit(src, src->w, src->h, d)) {
+            if (!shell::OnBlit(src, src->w, src->h, s, d)) {
                 be::Tex* t = src->Gpu(key && src->hasKey, false);
                 be::Blit(t, src->w, src->h, s, d, false);
             }
