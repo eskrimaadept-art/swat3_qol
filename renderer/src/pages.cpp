@@ -45,6 +45,18 @@ struct Canvas {
             Put(x, y, c, a * in / 16);
         }
     }
+    void Disc(double cx, double cy, double r, uint32_t c, int a) {
+        for (int y = (int)((cy - r) * k) - 1; y <= (int)((cy + r) * k) + 1; y++) for (int x = (int)((cx - r) * k) - 1; x <= (int)((cx + r) * k) + 1; x++) {
+            double dx = x + 0.5 - cx * k, dy = y + 0.5 - cy * k, in = r * k - sqrt(dx * dx + dy * dy) + 0.5;
+            Put(x, y, c, in >= 1 ? a : in <= 0 ? 0 : (int)(a * in));
+        }
+    }
+    void Line(double x0, double y0, double x1, double y1, double t, uint32_t c, int a) {
+        double dx = x1 - x0, dy = y1 - y0, l = sqrt(dx * dx + dy * dy); if (l <= 0) return;
+        double nx = -dy / l * t / 2, ny = dx / l * t / 2;
+        double p[6] = {x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny}, q[6] = {x0 + nx, y0 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny};
+        Triangle(p, c, a); Triangle(q, c, a);
+    }
     // cap = height of a capital letter, base = baseline; align 0 left (x), 1 centre on x, 2 right edge at x.
     // fitW: the width it should take (0 = natural); within limits the letters are made wider or narrower.
     void Text(const char* s, double x, double base, double cap, uint32_t c, int a, int align, double fitW = 0, int weight = FW_SEMIBOLD, double space = 0) {
@@ -109,7 +121,7 @@ static void Draw(Kept* e, int x, int y) {                          // drawn wher
 
 // ---- pictures over the whole screen --------------------------------------------------------------
 struct Picture { const char* file; int bright; shell::Art art; be::Tex* t; bool tried; };
-static Picture g_pics[] = {{"swat3d11_settings", 185, {}, nullptr, false}, {"swat3d11_menu", 110, {}, nullptr, false}};
+static Picture g_pics[] = {{"swat3d11_settings", 185, {}, nullptr, false}, {"swat3d11_menu", 110, {}, nullptr, false}, {"swat3d11_planning", 165, {}, nullptr, false}};
 static Picture* Pic(int i) {
     Picture& p = g_pics[i];
     if (!p.tried) {
@@ -164,11 +176,56 @@ static bool ReadPage() {                       // the page on top: its name and 
 }
 static bool Is(const char* s) { return !lstrcmpiA(g_name, s); }
 static bool Starts(const char* s) { return !_strnicmp(g_name, s, strlen(s)); }
-static bool Known() { return Is("Options") || Starts("Keymap_") || Starts("custom_chat") || Is("NewCareer") || Is("RestoreCareer") || Starts("swopt_"); }
+static bool Known() { return Is("Options") || Starts("Keymap_") || Starts("custom_chat") || Is("NewCareer") || Is("RestoreCareer") || Starts("swopt_") || Starts("MCOps"); }
 
 static void Title(Canvas& c, const char* s) { c.Text(s, 44, 43, 21, 0xf2f5fa, 255, 0, 0, FW_BOLD, 1.5); }
 static void Cell(Canvas& c, double x0, double y0, double x1, double y1) { c.Rect(x0, y0, x1, y1, 0x000000, 130); c.Frame(x0, y0, x1, y1, kLine, 120); }
+static void Tab(Canvas& c, double x, const char* s) { c.Rect(x, 94, x + 83, 116, 0x8a6a10, 255); c.Frame(x, 94, x + 83, 116, kAccent, 235); c.Text(s, x + 41.5, 109, 8.4, 0xffffff, 255, 1, 0, FW_SEMIBOLD, 0.4); }
+static void PaintPlanning(Canvas& c) {         // mission planning in single player: Ops, Mission, Gear, Weapons
+    c.Rect(36, 60, 769, 588, 0x060a12, 168); c.Frame(36, 60, 769, 588, 0x8090a8, 150);
+    c.Rect(36, 57, 769, 60, kAccent, 235);
+    c.Rect(47, 122, 758, 123, kLine, 200);
+    c.Rect(47, 484, 520, 485, kLine, 200);
+    Title(c, "OPERATIONS");
+    Cell(c, 459, 94, 699, 116);
+    if (Is("MCOpsOps")) {
+        static const struct { const char* s; uint32_t c; } team[] = {{"ELEMENT", 0x5d4a78}, {"R1", 0x9c2233}, {"R2", 0x9c2233}, {"B1", 0x28559a}, {"B2", 0x28559a}};
+        static const int top[] = {149, 216, 282, 349, 415};
+        for (int e = 0; e < 2; e++) for (int i = 0; i < 5; i++) {
+            int x = e ? 247 : 48, y = top[i];
+            char t[16]; if (i) lstrcpynA(t, team[i].s, 16); else _snprintf(t, 16, "ELEMENT %d", e + 1);
+            Cell(c, x - 1, y - 1, x + 49, y + 50);
+            c.Rect(x + 49, y + 14, x + 191, y + 32, team[i].c, 235); c.Text(t, x + 185, y + 27, 7.6, 0xffffff, 255, 2, 0, FW_SEMIBOLD, 0.4);
+            c.Rect(x + 49, y + 32, x + 191, y + 50, 0x000000, 150); c.Frame(x + 49, y + 14, x + 191, y + 50, team[i].c, 255);
+        }
+        Cell(c, 443, 144, 686, 336); c.Rect(443, 144, 686, 163, 0x33435e, 200);
+    } else if (Is("MCOpsMap")) {
+        Cell(c, 70, 149, 318, 332);
+        c.Rect(340, 151, 705, 173, 0x33435e, 200); Cell(c, 340, 151, 705, 300);
+        for (int i = 0; i < 2; i++) {
+            int y = 310 + i * 27;
+            Cell(c, 340, y, 470, y + 20); Cell(c, 536, y, 666, y + 20);
+            c.Text(i ? "E2" : "E1", 524.5, y + 13.8, 7.6, kLabel, 255, 1);
+        }
+    } else {
+        bool gear = Is("MCOpsGear");
+        if (gear) Tab(c, 51, "GEAR"); else Tab(c, 143, "WEAPONS");
+        static const uint32_t col[] = {0x5d4a78, 0x9c2233, 0x9c2233, 0x28559a, 0x28559a};
+        for (int i = 0; i < 10; i++) { double y = 135 + i * 17 + (i > 4 ? 4 : 0); c.Rect(50, y, 178, y + 16, col[i % 5], 105); c.Frame(50, y, 178, y + 16, col[i % 5], 200); }
+        Cell(c, 158, 315, 179, 350);
+        if (gear) {
+            for (int i = 0; i < 12; i++) Cell(c, 181, 135 + i * 18, 391, 153 + i * 18);
+            Cell(c, 398, 135, 538, 351); Cell(c, 545, 134, 633, 200);
+            for (int i = 0; i < 8; i++) Cell(c, 545, 207 + i * 18, 684, 225 + i * 18);
+            Cell(c, 688, 315, 709, 350);
+        } else {
+            for (int i = 0; i < 11; i++) Cell(c, 181, 152 + i * 18, 391, 170 + i * 18);
+            Cell(c, 395, 134, 705, 232); Cell(c, 395, 277, 705, 350);
+        }
+    }
+}
 static void Paint(Canvas& c) {
+    if (Starts("MCOps")) return PaintPlanning(c);
     c.Rect(36, 60, 769, 568, 0x060a12, 176); c.Frame(36, 60, 769, 568, 0x8090a8, 150);
     c.Rect(36, 57, 769, 60, kAccent, 235);
     c.Rect(52, 510, 753, 511, kLine, 200);
@@ -199,8 +256,8 @@ static void Paint(Canvas& c) {
 }
 
 // ---- buttons ---------------------------------------------------------------------------------------
-enum { K_BUTTON, K_LEFT, K_RIGHT, K_UP, K_DOWN, K_BOX, K_GREY, K_HEAD };
-struct Look { const char* pic; int kind; const char* label; };
+enum { K_BUTTON, K_LEFT, K_RIGHT, K_UP, K_DOWN, K_BOX, K_GREY, K_HEAD, K_TAB, K_CHECK, K_ROWS, K_SEAL, K_AMMO };
+struct Look { const char* pic; int kind; const char* label; double x0, x1; };   // x0..x1: only this part of its place (0 = all)
 static const Look kLooks[] = {
     {"op_return_button", K_BUTTON, "Return"}, {"op_chat_button", K_BUTTON, "Custom Chat"}, {"op_keymap_button", K_BUTTON, "Keyboard Mapping"}, {"op_credits_button", K_BUTTON, "Credits"},
     {"keymap_move_button", K_BUTTON, "Movement"}, {"keymap_weapons_button", K_BUTTON, "Weapons"}, {"keymap_misc_button", K_BUTTON, "Misc."}, {"keymap_go_button", K_BUTTON, "Good to Go!"},
@@ -212,11 +269,52 @@ static const Look kLooks[] = {
     {"scroll_arrow_up", K_UP, ""}, {"scroll_arrow_down", K_DOWN, ""},
     {"keymap_reset_background", K_BOX, ""}, {"keymap_default", K_BOX, ""}, {"cc_dropdown_button", K_BOX, ""}, {"swopt_item", K_BOX, ""},
     {"op_graphicres_grey", K_GREY, "GRAPHIC RESOLUTION"}, {"op_3d_adapt_grey", K_GREY, "3D ADAPTER"}, {"op_detail_lev_grey", K_GREY, "DETAIL LEVEL"},
+    {"scroll_arrow_up_4cel", K_UP, ""}, {"scroll_arrow_down_4cel", K_DOWN, ""},
     {"keymap_weapons", K_HEAD, "WEAPONS"}, {"keymap_misc", K_HEAD, "MISCELLANEOUS"}, {"keymap_movement", K_HEAD, "MOVEMENT"},
+};
+static const Look kPlanning[] = {              // only on the redrawn planning pages: elsewhere the old background shows around them
+    {"ops_ops_button", K_TAB, "OPS"}, {"ops_map_button", K_TAB, "MISSION"}, {"ops_gear_button", K_TAB, "GEAR"}, {"ops_go_button", K_TAB, "GO! GO! GO!"},
+    {"ops_main_button", K_BUTTON, "Main", 5, 109}, {"ops_callup_button", K_BUTTON, "Call Up", 0, 104}, {"save_button", K_BUTTON, "Save", 10, 84}, {"eagle", K_SEAL, "OPTIONS"},
+    {"wp_button", K_BUTTON, "WEAPONS"}, {"gear-button", K_BUTTON, "GEAR"}, {"primary_button", K_BUTTON, "PRIMARY"}, {"secondary_button", K_BUTTON, "SECONDARY"}, {"tacaid_button", K_BUTTON, "TACTICAL AID"},
+    {"apply_all_btn", K_BOX, ""}, {"ops_button_random", K_BUTTON, "RANDOM"}, {"ops_button_check", K_CHECK, ""},
+    {"crea_arrow_left", K_LEFT, ""}, {"crea_arrow_right", K_RIGHT, ""}, {"gear_lfield_larrow_4cel", K_LEFT, ""}, {"gear_lfield_rarrow_4cel", K_RIGHT, ""},
+    {"ops-coop_l-arrow", K_LEFT, ""}, {"ops-coop_r-arrow", K_RIGHT, ""},
+    {"ops_coop_fields", K_ROWS, ""}, {"ops_kill_field", K_ROWS, ""}, {"wp_ammoslot", K_AMMO, ""},
 };
 static void PaintLook(Canvas& c, const Look& l, int state, double w, double h) {
     static const uint32_t ink[4] = {0xe6ebf3, 0xffd628, 0xffffff, 0x6a7280};
+    if (l.kind == K_CHECK) {                   // off, off + mouse, on, off + disabled, on + disabled, on + mouse
+        bool on = state == 2 || state >= 4, hot = state == 1 || state == 5, dead = state == 3 || state == 4;
+        double x = 4, y = 9, n = 14;
+        c.Rect(x, y, x + n, y + n, hot ? 0x3b4a68 : 0x05080e, 230); c.Frame(x, y, x + n, y + n, hot ? kAccent : dead ? 0x3a4252 : 0x8494b0, 235);
+        if (on) { uint32_t q = dead ? 0x6a7280 : kAccent; c.Line(x + 2.6, y + 7, x + 5.8, y + 10.6, 2.2, q, 255); c.Line(x + 5.4, y + 10.8, x + 11.8, y + 3, 2.2, q, 255); }
+        return;
+    }
+    if (state > 3) state = 3;
     uint32_t t = ink[state];
+    if (l.kind == K_TAB) {
+        static const uint32_t in[4] = {0x1c2638, 0x3b4a68, 0x8a6a10, 0x141a26}, edge[4] = {0x8494b0, 0xffd628, 0xffd628, 0x3a4252};
+        c.Rect(0, 0, w - 1, h, in[state], 240); c.Frame(0, 0, w - 1, h, edge[state], 235);
+        if (state == 2) c.Rect(0, 0, w - 1, 3, kAccent, 255);
+        c.Text(l.label, (w - 1) / 2, h / 2 + 5, 10.4, t, 255, 1, strlen(l.label) > 8 ? w - 14 : 0, FW_BOLD, 0.4);
+        return;
+    }
+    if (l.kind == K_SEAL) {
+        double cx = w / 2, cy = h / 2, r = h / 2 - 2;
+        c.Disc(cx, cy, r, state ? kAccent : 0x8494b0, 255); c.Disc(cx, cy, r - 1.6, state == 1 ? 0x3b4a68 : state == 2 ? 0x8a6a10 : 0x1c2638, 255);
+        c.Text(l.label, cx, cy + 4.4, 9, t, 255, 1, 0, FW_BOLD, 0.4);
+        return;
+    }
+    if (l.kind == K_ROWS) {                    // one line every 28: name, number, arrows
+        for (double y = 0; y + 20 < h; y += 28) { c.Rect(0, y, w - 1, y + 25, 0x26324a, 235); c.Frame(0, y, w - 1, y + 25, kLine, 200); c.Rect(90, y + 4, 129, y + 21, 0, 170); }
+        return;
+    }
+    if (l.kind == K_AMMO) {
+        for (int i = 0; i < 2; i++) { double y = 4 + i * 18; c.Rect(1, y, w - 1, y + 18, 0, 130); c.Frame(1, y, w - 1, y + 18, kLine, 120); c.Rect(193, y, 194, y + 18, kLine, 120); c.Rect(216, y, 217, y + 18, kLine, 120); }
+        return;
+    }
+    if (l.x1 > 0) { Look q = l; q.x0 = q.x1 = 0; Canvas in; in.Init(l.x1 - l.x0, h, c.k); PaintLook(in, q, state, l.x1 - l.x0, h); int o = (int)(l.x0 * c.k + 0.5);
+        for (int y = 0; y < in.h; y++) for (int x = 0; x < in.w; x++) c.Put(x + o, y, in.px[y * in.w + x], in.px[y * in.w + x] >> 24); return; }
     if (l.kind == K_BUTTON || l.kind == K_BOX) {
         static const uint32_t in[4] = {0x26324a, 0x3b4a68, 0x8a6a10, 0x141a26}, edge[4] = {0x8494b0, 0xffd628, 0xffd628, 0x3a4252};
         bool box = l.kind == K_BOX;
@@ -236,11 +334,16 @@ static void PaintLook(Canvas& c, const Look& l, int state, double w, double h) {
 static bool Button(int srcW, const RECT& s, const RECT& d) {
     int w = d.right - d.left, h = d.bottom - d.top;
     for (auto& t : g_ctls) {
-        if (t.r.left != d.left || t.r.top != d.top || !*t.pic || t.text) continue;
-        for (auto& l : kLooks) {
-            if (lstrcmpiA(l.pic, t.pic)) continue;
+        if (t.r.left != d.left || t.r.top != d.top || !*t.pic) continue;
+        if (t.text && g_page && !lstrcmpiA(t.pic, "gttag")) return true;   // the plate behind the game type: ours is there
+        if (t.text) continue;
+        const Look* hit = nullptr;
+        if (g_page) for (auto& l : kPlanning) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
+        if (!hit) for (auto& l : kLooks) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
+        if (hit) {
+            const Look& l = *hit;
             int frames = (int)((double)srcW / (w > 0 ? w : 1) + 0.5); if (frames < 1) frames = 1;
-            int state = (int)((s.left + 2) * frames / srcW); if (state < 0) state = 0; if (state > 3) state = 3;
+            int state = (int)((s.left + 2) * frames / srcW); if (state < 0) state = 0; if (state > 5) state = 5;
             char key[120]; _snprintf(key, sizeof(key), "b|%s|%d|%d|%d", l.pic, state, w, h); key[119] = 0;
             Kept* e = Find(key);
             if (!e->t) { Canvas c; c.Init(w, h, g_scale); PaintLook(c, l, state, w, h); Store(e, c, w, h); }
@@ -282,6 +385,7 @@ void Flush() {
     int n = g_run.n; g_run.n = 0; g_run.t[n] = 0;
     while (n && g_run.t[n - 1] == ' ') g_run.t[--n] = 0;
     if (!n) return;
+    if (g_page && Starts("MCOps") && g_run.y >= 484 && g_run.y < 516 && g_run.x0 < 470) return;   // names above the tabs: they are on the tabs now
     Strip& s = *g_run.s;
     double w = g_run.x1 - g_run.x0, cap = s.base - s.top;
     if (g_page && Starts("swopt_") && g_run.y < 30 && g_run.x0 < 60) {     // our own pages' titles, like the game's pages
@@ -329,7 +433,8 @@ bool Background() {                            // the game draws a screen's 800x
     if (k != g_scale) { g_scale = k; for (auto& e : g_kept) if (e.t) { be::TexDestroy(e.t); e.t = nullptr; } }
     g_menu = true;
     if (!ReadPage() || !Known()) return false;
-    Picture* p = Pic(0); if (!p) p = Pic(1);
+    Picture* p = Starts("MCOps") ? Pic(2) : nullptr;
+    if (!p) p = Pic(0); if (!p) p = Pic(1);
     if (!p) return false;
     g_page = true;
     shell::DrawArt(p->t, p->art.w, p->art.h, 255);

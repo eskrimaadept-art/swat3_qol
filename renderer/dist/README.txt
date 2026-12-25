@@ -1,3 +1,12 @@
+SWAT 3 Direct3D 11 renderer 0.21.0
+==================================
+New: mission planning for custom missions (Ops, Mission, Gear and Weapons, in every game type) is redrawn
+at the screen's own resolution, over a picture that fills the whole screen.
+  - Put a wide picture named swat3d11_planning.jpg next to swat.exe. Without it, the settings picture
+    (swat3d11_settings.jpg) is used, then the main menu's. No pictures are included.
+  - Not redrawn yet: career and standard missions (city map, Element, Pre-Assault), multiplayer planning
+    and the debriefings.
+
 SWAT 3 Direct3D 11 renderer 0.20.0
 ==================================
 New: Options, Graphics, Controller, Keyboard Mapping, Custom Chat, the mission list and New / Restore
