@@ -1,3 +1,8 @@
+SWAT 3 Direct3D 11 renderer 0.23.1
+==================================
+Fixed: with FLASHLIGHT on REAL BEAM, walls flickered (the game's own patch of light kept coming back
+for single pictures).
+
 SWAT 3 Direct3D 11 renderer 0.23.0
 ==================================
 New:

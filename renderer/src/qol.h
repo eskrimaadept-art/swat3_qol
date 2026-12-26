@@ -23,6 +23,7 @@ const char* KeyName(int code, char* buf, int n);    // for prompts and the log
 int KeyOfMessage(UINT m, WPARAM wp, LPARAM lp, bool* repeat);
 void SpeechMute(int ms);                            // silence the game's speech for a moment (0 = stop)
 bool HudSeenRecently();                             // in a mission, HUD drawn in the last half second
+bool WriteCode(uintptr_t at, const void* bytes, size_t n);
 uint8_t* QolEngine();                               // the game's engine object (or nullptr)
 uint8_t* QolRenderer();                             // the game's 3D view (camera, projection)
 
@@ -87,6 +88,7 @@ void Tune(const char* numbers);          // test rig
 // ---- flashlight (flashlight.cpp) -----------------------------------------------------------
 namespace torch {
 extern int g_on;                         // 1 = a real beam instead of the game's patch of light
+void Init();
 void FrameStart();
 void WorldDone();
 }

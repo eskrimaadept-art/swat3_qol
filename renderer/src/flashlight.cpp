@@ -10,42 +10,40 @@ int g_on;
 static be::Spot g_spot;
 static bool g_lit;
 
-static uint8_t* GameLight(uint8_t* me, const float eye[3]) {    // the game's flashlight that starts at our eyes
-    uint8_t* wraps = *(uint8_t**)(me + 0x2dc); int nw = *(int*)(me + 0x2e0);
-    uint8_t* e = QolEngine();
-    if (nw < 1 || nw > 16 || !Readable(wraps, 0x38) || !e) return nullptr;
-    int cur = *(int*)(wraps + 0x28); if (cur < 0 || cur > 3) return nullptr;
-    uint32_t h = *(uint32_t*)(wraps + 0x10 + 4 * cur); uint8_t** table = *(uint8_t***)(e + 0x180);
-    if (!h || !Readable(table + (h & 0xffff), 4)) return nullptr;
-    uint8_t* skin = table[h & 0xffff];
-    if (!Readable(skin, 0x54) || !*(int*)(skin + 0x50)) return nullptr;
-    uint8_t** zone = *(uint8_t***)(skin + 0x4c);
-    if (!Readable(zone, 4) || !Readable(*zone, 0x48)) return nullptr;
-    uint8_t** l = *(uint8_t***)(*zone + 0x3c); int n = *(int*)(*zone + 0x40);
-    if (n <= 0 || n > 4096 || !Readable(l, n * 4)) return nullptr;
-    uint8_t* best = nullptr; float bd = 30;
-    for (int i = 0; i < n; i++) {
-        if (!Readable(l[i], 0x68) || !(l[i][0xd] & 0x80)) continue;
-        const float* p = (const float*)(l[i] + 0x1c);           // where it shines from
-        float d = sqrtf((p[0] - eye[0]) * (p[0] - eye[0]) + (p[1] - eye[1]) * (p[1] - eye[1]) + (p[2] - eye[2]) * (p[2] - eye[2]));
-        if (d < bd) { bd = d; best = l[i]; }
+static uint8_t* g_me;                                           // the player's character
+
+// The game places its own lamp here, many times a second, with its colour. Ours is given black while the
+// beam is on, so its patch of light is gone; without the beam the next call gives it its colour back.
+// (Switching the lamp off after the fact does not work: the game keeps switching it on, and the wall flickers.)
+static void __fastcall PlaceLamp(uint8_t* lamp, void*, const float* pos, const float* colour, float range, const float* from) {
+    static const float black[3] = {};
+    if (g_on && g_me && Readable(g_me + 0x8f8 + 0x78, 8)) {
+        uint8_t* first = *(uint8_t**)(g_me + 0x8f8 + 0x78); int n = *(int*)(g_me + 0x8f8 + 0x7c);
+        if (n > 0 && n <= 16 && lamp >= first && lamp < first + 20 * n) colour = black;
     }
-    return best;
+    typedef void(__thiscall * Fn)(void*, const float*, const float*, float, const float*);
+    ((Fn)0x472f70)(lamp, pos, colour, range, from);
+}
+
+bool g_ok;
+void Init() {
+    g_on = IniInt("Flashlight", "RealBeam", 0);
+    const uintptr_t at = 0x624502;
+    if (!Readable((void*)at, 5) || memcmp((void*)at, "\xe8\x69\xea\xe4\xff", 5)) { Log("flashlight: this swat.exe build is not recognised - original light only"); return; }
+    uint8_t call[5] = {0xe8}; int32_t rel = (int32_t)((uintptr_t)&PlaceLamp - (at + 5));
+    memcpy(call + 1, &rel, 4);
+    g_ok = WriteCode(at, call, 5);
 }
 
 void WorldDone() {                                              // the room is drawn; decide about the next picture
     be::SetSpot(nullptr);
     g_lit = false;
-    static bool hid;
-    if (!g_on && !hid) return;
+    if (!g_on || !g_ok) return;
     float eye[3]; uint8_t* me = tags::Me(eye);
     uint8_t* r = QolRenderer();
     if (!me || !r || !Readable(r, 0x80) || !Readable(*(void**)(r + 0x7c), 0x5c)) return;
-    bool on = me[0x954] == 1 && me[0xdf0] < 3;
-    uint8_t* game = GameLight(me, eye);
-    if (!g_on) { if (game && on) game[0xc] |= 1; hid = false; return; }     // setting switched off: the game's is back
-    if (!on) return;
-    if (game) { game[0xc] &= ~1; hid = true; }
+    g_me = me;
+    if (me[0x954] != 1 || me[0xdf0] >= 3) return;
     const float* M = (const float*)(*(uint8_t**)(r + 0x7c) + 0x2c);         // world -> camera, scaled along x and z
     float sx = sqrtf(M[0] * M[0] + M[3] * M[3] + M[6] * M[6]), sz = sqrtf(M[2] * M[2] + M[5] * M[5] + M[8] * M[8]), sy = sqrtf(M[1] * M[1] + M[4] * M[4] + M[7] * M[7]);
     float kx = *(float*)(r + 0x4c), ky = *(float*)(r + 0x50);

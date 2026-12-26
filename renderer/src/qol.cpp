@@ -82,7 +82,7 @@ uint8_t* QolRenderer() {
 }
 
 // ---- patches into swat.exe ----------------------------------------------------------------
-static bool WriteCode(uintptr_t at, const void* bytes, size_t n) {
+bool WriteCode(uintptr_t at, const void* bytes, size_t n) {
     DWORD old;
     if (!VirtualProtect((void*)at, n, PAGE_EXECUTE_READWRITE, &old)) return false;
     memcpy((void*)at, bytes, n);
@@ -340,7 +340,7 @@ void QolInstall() {
     shell::Init();
     qc::Init();
     vm::Init();
-    torch::g_on = IniInt("Flashlight", "RealBeam", 0);
+    torch::Init();
     Log("nametags: %s (max distance %d, text size %d)", q.tagsOn ? "on" : "off", q.tagsMaxDist, q.tagsTextSize);
     HookCallbacks cb;
     cb.freezeCursor = FreezeCursor;
