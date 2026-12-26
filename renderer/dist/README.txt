@@ -1,3 +1,10 @@
+SWAT 3 Direct3D 11 renderer 0.24.0
+==================================
+New, with SHOW WEAPON on: the weapon moves as you walk and run.
+  - It swings and dips in step with your officer's own feet, so it fits any walking animation, mods included.
+  - Running forwards (dynamic), it is carried low and across the body. Shooting brings it up at once.
+  - In swat3d11.ini, [Viewmodel]: WalkMotion (how much, in percent) and LowerWhenRunning (0 = keep it up).
+
 SWAT 3 Direct3D 11 renderer 0.23.1
 ==================================
 Fixed: with FLASHLIGHT on REAL BEAM, walls flickered (the game's own patch of light kept coming back

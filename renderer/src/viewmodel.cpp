@@ -282,6 +282,9 @@ static const Shape* GunShape(const Skin& s, int group) {
     const Shape* r = &cache[next]; next = (next + 1) & 15;
     return r;
 }
+static int g_move = 100, g_lower = 1;                             // walking motion, per cent; weapon lowered while running
+static float g_run[6] = {-26, 6, 20, 3, -2.8f, 1};                 // running: yaw, pitch, roll, offset
+static int g_vmLog, g_fake; static float g_fakeStep;               // for testing: 1 = as if walking, 2 = running, at this point of a step
 static int g_inertia = 100;                                      // how much the weapon trails the view, per cent
 static void DrawFlash(const Skin& s, int group, const Mat& T, float size) {
     static be::Tex* tex;
@@ -320,7 +323,7 @@ void Draw() {
     g_drawn = true;
     torch::WorldDone();
     static uint8_t* lastMe; static uint8_t* lastItem; static Mat hold, cur; static bool have; static LONGLONG lastT; static V3 lastEye, lastF;
-    static int lastShots; static float kick, kickV, tilt, bob, bobAmp, lagX, lagY, lagVX, lagVY, strafe, flash;
+    static int lastShots; static float kick, kickV, tilt, stride, pace, moving, running, sinceShot = 9, lagX, lagY, lagVX, lagVY, strafe, flash;
     if (!g_vm.on || g_rawVfov < 1.0f) { have = false; return; }
     uint8_t* R = QolRenderer();
     if (!Readable(R, 0x80) || !Readable(At<void*>(R, 0x7c), 0x5c)) return;
@@ -359,7 +362,7 @@ void Draw() {
 
     // recoil
     int shots = Readable(item, 0xcc) ? item[0xc8] : 0;             // counts up with every shot
-    if (item == lastItem && shots != lastShots && (uint8_t)(shots - lastShots) < 20 && muzzle >= 0) { kickV += 26; flash = g_forceFlash ? 0.5f : 0.045f; g_seen++; }
+    if (item == lastItem && shots != lastShots && (uint8_t)(shots - lastShots) < 20 && muzzle >= 0) { kickV += 26; sinceShot = 0; flash = g_forceFlash ? 0.5f : 0.045f; g_seen++; }
     lastItem = item; lastShots = shots;
     for (float left = dt; left > 0; left -= 0.004f) {           // a stiff spring, in small steps
         float h = left < 0.004f ? left : 0.004f;
@@ -369,8 +372,25 @@ void Draw() {
     // walking, and the weapon trailing behind the view
     V3 step = eye - lastEye; step.y = 0; float dist = have ? sqrtf(Dot(step, step)) : 0;
     if (dist > 40) dist = 0;                                    // moved by the game
-    float speed = dt > 0.001f ? dist / dt : 0;
-    bob += dist * 0.075f; bobAmp += ((speed > 200 ? 1.f : speed / 200) - bobAmp) * (1 - expf(-dt * 8));
+    static V3 vel;                                              // smoothed: the officer moves in steps longer than a picture
+    if (!have) { vel = {0, 0, 0}; stride = moving = running = 0; }
+    else if (dt > 0) vel = vel + ((dist > 0 ? step * (1 / dt) : V3{0, 0, 0}) - vel) * (1 - expf(-dt * 7));
+    pace = sqrtf(Dot(vel, vel));
+    // Steps: the weapon swings with the officer's own feet (posed above), so it keeps time with any animation
+    {
+        V3 dir = pace > 5 ? vel * (1 / pace) : V3{0, 0, 0};
+        float apart = Dot(Bone(body, rig->lastR + 3).r[3] - Bone(body, rig->lastR + 7).r[3], dir) / 14;   // left foot ahead: +
+        apart = apart > 1.3f ? 1.3f : apart < -1.3f ? -1.3f : apart;
+        stride += (apart - stride) * (1 - expf(-dt * 18));
+        float m = pace / 90; moving += ((m > 1 ? 1.f : m) - moving) * (1 - expf(-dt * 8));
+        // Running forwards: carried low and across the body; back up at once to shoot
+        sinceShot += dt;
+        float ahead = pace > 5 ? Dir(toCam, vel).z / pace : 0;
+        bool low = g_lower && state == 0 && sinceShot > 0.8f && ahead > 0.6f && pace > (running > 0.3f ? 100 : 135);
+        running += ((low ? 1.f : 0.f) - running) * (1 - expf(-dt * (low ? 5 : sinceShot < 0.8f ? 22 : 9)));
+        if (g_fake) { stride = g_fakeStep; moving = 1; running = g_fake == 2 ? 1.f : 0.f; }
+        if (g_vmLog) Log("vmw pace %.0f stride %.2f moving %.2f run %.2f dt %.4f", pace, stride, moving, running, dt);
+    }
     // Inertia: turning leaves the weapon pointing where it was; a slightly loose spring brings it along,
     // so it trails the view, leans into the turn, overshoots a little and settles. In degrees.
     if (!have) lagX = lagY = lagVX = lagVY = strafe = 0;
@@ -415,8 +435,10 @@ void Draw() {
     have = true; lastMe = me; lastEye = eye; lastF = cf;
     {
         V3 at = {g_tune[0], g_tune[1], g_tune[2]};
-        Mat K = Turn(swayX, 1.6f * kick + swayY, 0.6f * kick - 0.7f * swayX - 1.5f * strafe * weight);
-        K.r[3] = at - Dir(K, at) + V3{swayX * 0.13f - 0.3f * strafe * weight + sinf(bob) * 0.35f * bobAmp, swayY * 0.11f - fabsf(cosf(bob)) * 0.35f * bobAmp + 0.12f * kick, -0.9f * kick};
+        float w = moving * (1 + 1.0f * running) * g_move / 100, sw = stride * w, dip = (stride * stride - 0.4f) * w, run = running;
+        Mat K = Turn(swayX + 2.1f * sw + g_run[0] * run, 1.6f * kick + swayY - 1.1f * dip + g_run[1] * run,
+                     0.6f * kick - 0.7f * swayX - 1.5f * strafe * weight + 2.2f * sw + g_run[2] * run);
+        K.r[3] = at - Dir(K, at) + V3{swayX * 0.13f - 0.3f * strafe * weight + 0.75f * sw + g_run[3] * run, swayY * 0.11f - 0.6f * dip + 0.12f * kick + g_run[4] * run, -0.9f * kick + g_run[5] * run};
         T = Mul(T, K);
     }
 
@@ -465,6 +487,9 @@ void Draw() {
 }
 
 void Tune(const char* s) {
+    if (!strncmp(s, "log", 3)) { g_vmLog = atoi(s + 3); return; }
+    if (!strncmp(s, "fake", 4)) { sscanf(s + 4, "%d %f", &g_fake, &g_fakeStep); return; }
+    if (!strncmp(s, "run", 3)) { sscanf(s + 3, "%f %f %f %f %f %f", g_run, g_run + 1, g_run + 2, g_run + 3, g_run + 4, g_run + 5); return; }
     if (!strncmp(s, "flash", 5)) { g_forceFlash = true; return; }
     g_say = true;
     float t[13]; int n = sscanf(s, "%f %f %f %f %f %f %f %f %f %f %f %f %f", t, t + 1, t + 2, t + 3, t + 4, t + 5, t + 6, t + 7, t + 8, t + 9, t + 10, t + 11, t + 12);
@@ -472,6 +497,8 @@ void Tune(const char* s) {
 }
 void Init() {
     g_vm.on = IniInt("Viewmodel", "Show", 0);
+    g_move = IniInt("Viewmodel", "WalkMotion", 100); if (g_move < 0) g_move = 0; if (g_move > 200) g_move = 200;
+    g_lower = IniInt("Viewmodel", "LowerWhenRunning", 1);
     g_inertia = IniInt("Viewmodel", "Inertia", 100); if (g_inertia < 0) g_inertia = 0; if (g_inertia > 200) g_inertia = 200;
     const uint8_t* f = (const uint8_t*)0x5744c0;                 // (0xe9: another mod hooked it, still callable)
     if (!Readable(f, 0x20) || (*f != 0xe9 && memcmp(f, "\x83\xec\x34\x56\x8b\x74\x24\x3c", 8)) || memcmp(f + 8, "\x57\x8b\xf9\x85\xf6", 5)) {
