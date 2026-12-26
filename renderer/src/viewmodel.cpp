@@ -3,6 +3,7 @@
 // out, put away) is read from memory, already posed, and the arms + weapon are moved as one rigid
 // piece from the world to a fixed place before the camera. Whatever models are installed are used.
 #include "qol.h"
+#include "hooks.h"
 #include "frontend.h"
 #include "gamefix.h"
 #include <math.h>
@@ -92,7 +93,7 @@ static Light RoomLight(const Skin& body, V3 at, const Mat& toCam) {
         if (at.x < lo.x || at.x > hi.x || at.y < lo.y || at.y > hi.y || at.z < lo.z || at.z > hi.z) continue;
         bool isSun = (L[0xc] & 2) != 0;
         if (!isSun) {
-            V3 d = at - p; float k = 1 - sqrtf(Dot(d, d)) * At<float>(L, 0x64);
+            V3 d = at - p; float k = 1 - Dot(d, d) * At<float>(L, 0x64);   // (0x64: one over the reach squared, as the game does at 0x575927)
             if (k <= 0) continue;
             c = c * (k > 1 ? 1 : k);
         }
@@ -109,6 +110,15 @@ static Light RoomLight(const Skin& body, V3 at, const Mat& toCam) {
     float* a = &l.ambient.x;
     for (int i = 0; i < 3; i++) if (!(a[i] > 0.1f)) a[i] = 0.1f;
     return l;
+}
+
+// How bright it is where someone stands (0..1), for blood (gore.cpp)
+float LightAt(uint8_t* wraps, const float* at) {
+    Skin s;
+    if (!Readable(wraps, 0x38) || !GetSkin(wraps, &s)) return 1;
+    Light l = RoomLight(s, {at[0], at[1], at[2]}, {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 0}}});
+    float v = 0.3f * (l.ambient.x + l.key.x * 0.7f) + 0.59f * (l.ambient.y + l.key.y * 0.7f) + 0.11f * (l.ambient.z + l.key.z * 0.7f);
+    return v > 1 ? 1 : v;
 }
 
 // ---- drawing -----------------------------------------------------------------------------------

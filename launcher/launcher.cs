@@ -22,8 +22,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("SWAT 3 Launcher")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 static class Ini {
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WritePrivateProfileString(string s, string k, string v, string f);
@@ -116,6 +116,8 @@ class Launcher {
         Add("Flashlight", "The real beam lights walls, floors and people alike", "Flashlight", "RealBeam", "0", List("0:Original|1:Real beam"));
         curGroup = "Animation";
         Add("Match steps to speed", "Feet stay planted instead of sliding when anyone walks or runs", "Animation", "MatchSteps", "1");
+        curGroup = "Blood";
+        Add("Bullet wounds and blood spray", "Wounds soak through clothes. Needs the game's own Blood setting on", "Blood", "Wounds", "0");
         curGroup = "Command menu";
         Add("Menu button", null, "Controls", "ContextMenuKey", "RMOUSE", List("RMOUSE:Right mouse|MMOUSE:Middle mouse|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|Q:Q|TAB:Tab|NONE:Off"));
         Add("Switch team button", "Element, red team, blue team", "Controls", "TeamCycleKey", "XMOUSE", List("XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|MMOUSE:Middle mouse|TAB:Tab|NONE:Off"));
@@ -394,7 +396,7 @@ class Launcher {
         bool was = false;
         t.Tick += delegate { bool r = Running(); if (r == was) return; was = r; if (!r && game != null) { game = null; w.WindowState = WindowState.Normal; w.Activate(); } if (page == "Play") ShowPlay(); };
         t.Start();
-        F<TextBlock>("Foot").Text = "Launcher 2.1";
+        F<TextBlock>("Foot").Text = "Launcher 2.2";
     }
 
     [STAThread] static void Main(string[] a) {

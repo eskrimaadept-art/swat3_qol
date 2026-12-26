@@ -5,6 +5,7 @@
 // own fonts, arrows and sounds. No game file is changed. Settings go to swat3d11.ini.
 #include "qol.h"
 #include "gamefix.h"
+#include "hooks.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -238,6 +239,8 @@ static void BuildMissions(bool atCurrent) {
 // The same steps as the game's own arrows
 static void PickMission(int i) {
     int n; uint8_t** a = Missions(&n);
+    char want[64];                                                          // test rig: always the same one
+    if (g_rig && GetEnvironmentVariableA("SWAT3D11_MISSION", want, sizeof(want))) for (int k = 0; k < n; k++) if (!_stricmp(*(char**)a[k], want)) i = k;
     if (i < 0 || i >= n || !Playable(a[i])) return;
     uint8_t* e = QolEngine(); char* name = *(char**)a[i];
     void *session = *(void**)(e + 0x774), *setup = *(void**)(e + 0x7fc), *str = nullptr;

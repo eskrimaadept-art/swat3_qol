@@ -60,6 +60,7 @@ static void Look() {
 
 void Frame() {
     if (!g_on) return;
+    gore::Frame();
     char path[MAX_PATH]; _snprintf(path, MAX_PATH, "%sswat3d11_test.txt", g_dir);
     if (!g_text) {
         static DWORD next;
@@ -94,6 +95,7 @@ void Frame() {
         else if (!strncmp(l, "say ", 4)) Log("rig: %s [%u pictures, %u ms]", l + 4, be::g_presents, GetTickCount());
         else if (!strncmp(l, "vm ", 3)) vm::Tune(l + 3);
         else if (!strncmp(l, "loco ", 5)) loco::Tune(l + 5);
+        else if (!strncmp(l, "gore ", 5)) gore::Tune(l + 5);
         else if (!strncmp(l, "torch ", 6)) torch::g_on = atoi(l + 6);
         else if (!strncmp(l, "vmon ", 5)) vm::g_vm.on = atoi(l + 5);
         else if (!strncmp(l, "look", 4)) Look();

@@ -78,6 +78,7 @@ bool OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp);
 
 // ---- arms and weapon before the camera (viewmodel.cpp) --------------------------------------
 namespace vm {
+float LightAt(uint8_t* wraps, const float* at);
 struct Config { int on = 0; };
 extern Config g_vm;
 void Init();
@@ -90,6 +91,12 @@ namespace loco {
 extern int g_on;                         // 1 = steps fit the speed
 void Init();
 void Tune(const char* s);                // test rig
+}
+
+// ---- bullet wounds and blood (gore.cpp) ----------------------------------------------------------
+namespace gore {
+void Init();
+void Frame(); void Tune(const char* s);  // test rig
 }
 
 // ---- flashlight (flashlight.cpp) -----------------------------------------------------------

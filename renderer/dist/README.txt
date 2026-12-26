@@ -1,3 +1,13 @@
+SWAT 3 Direct3D 11 renderer 0.26.0
+==================================
+New option: bullet wounds and blood on people who are shot.
+  - A bullet hole where the round goes in and a torn one where it comes out, both slowly soaking through
+    the clothes, and a spray of blood that fits the light around it. Vests and helmets still just dent.
+  - No game or mod files are changed; the pictures are made by the renderer itself.
+  - Follows the game's own Blood setting. Mods with their own wounds or sprays (BlueLight) keep theirs.
+  - Off to begin with. On: Wounds=1 under [Blood] in swat3d11.ini, or in the launcher (Gameplay, Blood).
+Fixed: with SHOW WEAPON on, your weapon was lit too brightly by lamps far away.
+
 SWAT 3 Direct3D 11 renderer 0.25.0
 ==================================
 New: walking and running fit the ground covered, for everyone in the mission.
