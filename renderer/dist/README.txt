@@ -1,3 +1,16 @@
+SWAT 3 Direct3D 11 renderer 0.23.0
+==================================
+New:
+  - SHOW WEAPON works out by itself how long a weapon is and which way its model points, so rifles,
+    shotguns, submachine guns and pistols are all held properly, including those from weapon mods. The
+    animations are whatever the game (or a mod) plays. A weapon model without a surface named "muzzle"
+    is not shown.
+  - The weapon has weight: it trails behind when you look around, leans into the turn and settles.
+    How much: Inertia in swat3d11.ini. (Before, most of this was lost at high frame rates.)
+  - FLASHLIGHT (Options, GRAPHICS; ORIGINAL at first): REAL BEAM turns your flashlight into a beam with a
+    bright middle and a soft edge that lights walls, floors, people and props. It casts no shadows, and
+    other officers keep the original light.
+
 SWAT 3 Direct3D 11 renderer 0.22.0
 ==================================
 New: SHOW WEAPON (Options, GRAPHICS; off at first) shows your own arms and weapon in front of you, as in

@@ -85,7 +85,7 @@ static Light RoomLight(const Skin& body, V3 at, const Mat& toCam) {
     V3 sum = {0, 0, 0}, key = {0, 0, 0}, keyPos = {0, 0, 0}; float best = -1; bool sun = false; int used = 0;
     for (int i = 0; i < n; i++) {
         uint8_t* L = lamps[i];
-        if (!Readable(L, 0x68) || !(L[0xc] & 1)) continue;
+        if (!Readable(L, 0x68) || !(L[0xc] & 1) || (L[0xd] & 0x80)) continue;   // (0x8000: a flashlight)
         V3 c = At<V3>(L, 0x28), p = At<V3>(L, 0x10);
         if (At<int>(L, 8) == 2) { sum = sum + c; used++; continue; }   // light without a source
         V3 lo = At<V3>(L, 0x38), hi = At<V3>(L, 0x44);
@@ -255,6 +255,34 @@ static bool MuzzleAt(const Skin& s, int group, V3* world) {
     *world = At<V3*>(s.skin, 0x7c)[q];
     return true;
 }
+// How a weapon model lies: SWAT 3's own along -y with the sights towards +z, but some mods build theirs
+// along -z. Found from where the muzzle is. Then: how long it is and where its barrel and rear end are.
+struct Shape { uint8_t* mesh; int npos; V3 side, up, fwd, rear; float length; };
+static const Shape* GunShape(const Skin& s, int group) {
+    static Shape cache[16]; static int next;
+    int npos = At<int>(s.mesh, 0x38);
+    for (auto& c : cache) if (c.mesh == s.mesh && c.npos == npos) return &c;
+    const V3* rest = At<V3*>(s.mesh, 0x3c);                     // in the weapon's own space
+    V3 m;
+    if (npos <= 0 || npos > 20000 || !Readable(rest, npos * 12) || !MuzzleAt(s, group, &m)) return nullptr;
+    m = Pt(Inv(Bone(s, 0)), m);
+    Shape c = {}; c.mesh = s.mesh; c.npos = npos;
+    float ax = fabsf(m.x), ay = fabsf(m.y), az = fabsf(m.z);
+    if (az > ay && az > ax) { c.fwd = {0, 0, m.z < 0 ? -1.f : 1.f}; c.up = {0, 1, 0}; }
+    else if (ax > ay) { c.fwd = {m.x < 0 ? -1.f : 1.f, 0, 0}; c.up = {0, 0, 1}; }
+    else { c.fwd = {0, m.y < 0 ? -1.f : 1.f, 0}; c.up = {0, 0, 1}; }
+    c.side = Cross(c.fwd, c.up);                                // to our right
+    float back = 1e9f;
+    for (int i = 0; i < npos; i++) { float d = Dot(rest[i], c.fwd); if (d < back) back = d; }
+    float front = Dot(m, c.fwd);
+    c.length = front - back; c.rear = m - c.fwd * c.length;
+    if (!(c.length > 2 && c.length < 100)) return nullptr;
+    Log("viewmodel: weapon model %.0f long, lies along %s%s", c.length, c.fwd.x + c.fwd.y + c.fwd.z < 0 ? "-" : "+", c.fwd.x ? "x" : c.fwd.y ? "y" : "z");
+    cache[next] = c;
+    const Shape* r = &cache[next]; next = (next + 1) & 15;
+    return r;
+}
+static int g_inertia = 100;                                      // how much the weapon trails the view, per cent
 static void DrawFlash(const Skin& s, int group, const Mat& T, float size) {
     static be::Tex* tex;
     if (!tex) {
@@ -287,38 +315,28 @@ static bool g_drawn, g_say, g_forceFlash;
 static int g_seen;                                              // shots, for the test rig
 void NewFrame() { g_drawn = false; }
 
-static uint8_t* Player(V3* eye) {                               // the character whose eyes the camera is in
-    const Vec<tags::CharView>* cs = tags::Chars(nullptr);
-    if (!cs) return nullptr;
-    uint8_t* r = At<uint8_t*>(QolRenderer(), 0x7c);
-    const float* M = &At<float>(r, 0x2c);
-    float best = 20; uint8_t* me = nullptr;
-    for (auto& v : *cs) {
-        if (v.kind != 1) continue;
-        float e[3]; for (int j = 0; j < 3; j++) e[j] = v.head[j] - 14 * M[3 + j];
-        float d = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
-        if (d < best) { best = d; me = v.c; *eye = {At<float>(v.c, 0x1c), At<float>(v.c, 0x20) + v.eye, At<float>(v.c, 0x24)}; }
-    }
-    return me;
-}
-
 void Draw() {
     if (g_drawn) return;
     g_drawn = true;
-    static uint8_t* lastMe; static uint8_t* lastItem; static Mat hold, cur; static bool have; static DWORD lastT; static V3 lastEye, lastF;
-    static int lastShots; static float kick, kickV, tilt, bob, bobAmp, swayX, swayY, flash;
+    torch::WorldDone();
+    static uint8_t* lastMe; static uint8_t* lastItem; static Mat hold, cur; static bool have; static LONGLONG lastT; static V3 lastEye, lastF;
+    static int lastShots; static float kick, kickV, tilt, bob, bobAmp, lagX, lagY, lagVX, lagVY, strafe, flash;
     if (!g_vm.on || g_rawVfov < 1.0f) { have = false; return; }
     uint8_t* R = QolRenderer();
     if (!Readable(R, 0x80) || !Readable(At<void*>(R, 0x7c), 0x5c)) return;
-    V3 eye; uint8_t* me = Player(&eye);
+    V3 eye; uint8_t* me = tags::Me(&eye.x);
     if (!me || me[0xdf0] == 3 || me[0xdf0] == 4) { have = false; return; }
     uint8_t* wraps = At<uint8_t*>(me, 0x2dc); int nw = At<int>(me, 0x2e0);
     if (nw < 2 || nw > 16 || !Readable(wraps, nw * 0x38)) return;
     Skin body, gun;
-    if (!GetSkin(wraps, &body) || body.nbones < 44) return;
+    if (!GetSkin(wraps, &body)) return;
     bool haveGun = GetSkin(wraps + 0x38, &gun);
-    // the skeleton all SWAT 3 characters share: 6-8 left arm, 9 hand, 10-24 fingers; 25-27 right arm, 28 hand, 29-43 fingers
-    if (Parent(body, 7) != 6 || Parent(body, 9) != 8 || Parent(body, 27) != 26 || Parent(body, 28) != 27) { LogOnce("vmbones", "viewmodel: unknown skeleton"); return; }
+    // The game's skeletons, by number of bones: SWAT officers, adults, women, children. Fingers follow the hand.
+    struct Rig { int bones, foreL, handL, lastL, foreR, handR, lastR; };
+    static const Rig rigs[] = {{52, 8, 9, 24, 27, 28, 43}, {37, 11, 12, 18, 21, 22, 28}, {34, 8, 9, 15, 18, 19, 25}, {40, 14, 15, 21, 24, 25, 31}};
+    const Rig* rig = nullptr;
+    for (auto& r : rigs) if (r.bones == body.nbones && Parent(body, r.handL) == r.foreL && Parent(body, r.handR) == r.foreR) rig = &r;
+    if (!rig) { LogOnce("vmbones", "viewmodel: unknown skeleton (%d bones)", body.nbones); return; }
     typedef void(__thiscall * Update)(void*, int);              // the game stops posing what it does not draw
     ((Update)0x5744c0)(body.skin, 1);
     if (haveGun) ((Update)0x5744c0)(gun.skin, 1);
@@ -328,7 +346,8 @@ void Draw() {
     Mat toCam = {{{cr.x, cu.x, cf.x}, {cr.y, cu.y, cf.y}, {cr.z, cu.z, cf.z}, {0, 0, 0}}};
     toCam.r[3] = Dir(toCam, eye) * -1;
 
-    DWORD now = GetTickCount(); float dt = (now - lastT) / 1000.f; lastT = now;
+    LARGE_INTEGER now, freq; QueryPerformanceCounter(&now); QueryPerformanceFrequency(&freq);     // (GetTickCount moves in steps longer than a frame)
+    float dt = (float)((double)(now.QuadPart - lastT) / (double)freq.QuadPart); lastT = now.QuadPart;
     if (dt > 0.25f) { dt = 0; have = false; }
     if (dt < 0) dt = 0;
     int state = me[0x9a8];                                      // 0 ready, 1 take out, 2 put away, 3 reload, 4 use, 5 cancel
@@ -352,12 +371,24 @@ void Draw() {
     if (dist > 40) dist = 0;                                    // moved by the game
     float speed = dt > 0.001f ? dist / dt : 0;
     bob += dist * 0.075f; bobAmp += ((speed > 200 ? 1.f : speed / 200) - bobAmp) * (1 - expf(-dt * 8));
-    if (have && dt > 0) {
+    // Inertia: turning leaves the weapon pointing where it was; a slightly loose spring brings it along,
+    // so it trails the view, leans into the turn, overshoots a little and settles. In degrees.
+    if (!have) lagX = lagY = lagVX = lagVY = strafe = 0;
+    else {
         V3 was = Dir(toCam, lastF);                             // where the view pointed a moment ago
-        swayX += was.x * 5; swayY += was.y * 5;
+        if (was.z > 0.5f) { lagX += atan2f(was.x, was.z) * 57.3f * 0.45f; lagY += atan2f(was.y, was.z) * 57.3f * 0.45f; }
+        for (float left = dt; left > 0; left -= 0.004f) {
+            float h = left < 0.004f ? left : 0.004f;
+            lagVX += (-130 * lagX - 13 * lagVX) * h; lagX += lagVX * h;
+            lagVY += (-130 * lagY - 13 * lagVY) * h; lagY += lagVY * h;
+        }
+        lagX = lagX > 25 ? 25 : lagX < -25 ? -25 : lagX; lagY = lagY > 25 ? 25 : lagY < -25 ? -25 : lagY;
+        float side = dt > 0.0005f && dist > 0 ? Dir(toCam, step).x / dt / 200 : 0;
+        side = side > 1 ? 1 : side < -1 ? -1 : side;
+        strafe += (side - strafe) * (1 - expf(-dt * 6));
     }
-    float back = expf(-dt * 9); swayX *= back; swayY *= back;
-    if (swayX > 1.6f) swayX = 1.6f; if (swayX < -1.6f) swayX = -1.6f; if (swayY > 1.2f) swayY = 1.2f; if (swayY < -1.2f) swayY = -1.2f;
+    float weight = g_inertia / 100.f;
+    float swayX = 6 * tanhf(lagX * weight / 6), swayY = 4.5f * tanhf(lagY * weight / 4.5f);
     tilt += ((state == 3 ? 1.f : 0.f) - tilt) * (1 - expf(-dt * 7));
 
     Mat B = Bone(body, 4);                                      // upper body
@@ -368,14 +399,15 @@ void Draw() {
         T = Mul(Inv(B), hold);
         if (haveGun) cur = Mul(Bone(gun, 0), T);
     } else {
-        // The weapon stays in its place and the hands move around it (magazine change).
-        // Weapon models lie along -y with the sights towards +z.
-        Mat pose = {{{-1, 0, 0}, {0, 0, -1}, {0, 1, 0}, {0, 0, 0}}};
+        // The weapon stays in its place and the hands move around it (magazine change)
+        const Shape* gs = GunShape(gun, muzzle);
+        if (!gs) { have = false; return; }
+        Mat pose = {{{gs->side.x, gs->up.x, gs->fwd.x}, {gs->side.y, gs->up.y, gs->fwd.y}, {gs->side.z, gs->up.z, gs->fwd.z}, {0, 0, 0}}};
         Mat want = Mul(pose, Turn(-g_tune[3] - 6 * tilt, g_tune[4] + 9 * tilt, g_tune[5] - 24 * tilt));
-        V3 end; float shorter = 0;                              // pistols: held further out, not at the shoulder
-        if (MuzzleAt(gun, muzzle, &end)) { end = end - Bone(gun, 0).r[3]; if (Dot(end, end) < 15 * 15) shorter = 1; }
-        want.r[3] = {g_tune[0] + 0.4f * tilt, g_tune[1] + 2.0f * tilt, g_tune[2] + 5.0f * tilt};
-        want.r[3] = want.r[3] + V3{-1.2f, 0.9f, 13} * shorter;
+        // Rifles start at the shoulder; the shorter the weapon, the further out it is held
+        float out = (22 - gs->length) / 8; out = out < 0 ? 0 : out > 1 ? 1 : out;
+        V3 at = {g_tune[0] + 0.4f * tilt - 1.2f * out, g_tune[1] + 2.0f * tilt + 0.9f * out, g_tune[2] + 5.0f * tilt + 13 * out};
+        want.r[3] = at - Dir(want, gs->rear);
         cur = have ? Mix(cur, want, 1 - expf(-dt * 13)) : want;
         T = Mul(Inv(Bone(gun, 0)), cur);
         hold = Mul(B, T);
@@ -383,8 +415,8 @@ void Draw() {
     have = true; lastMe = me; lastEye = eye; lastF = cf;
     {
         V3 at = {g_tune[0], g_tune[1], g_tune[2]};
-        Mat K = Turn(-swayX * 0.8f, 1.6f * kick - swayY * 0.8f, 0.6f * kick);
-        K.r[3] = at - Dir(K, at) + V3{swayX * 0.5f + sinf(bob) * 0.35f * bobAmp, swayY * 0.4f - fabsf(cosf(bob)) * 0.35f * bobAmp + 0.12f * kick, -0.9f * kick};
+        Mat K = Turn(swayX, 1.6f * kick + swayY, 0.6f * kick - 0.7f * swayX - 1.5f * strafe * weight);
+        K.r[3] = at - Dir(K, at) + V3{swayX * 0.13f - 0.3f * strafe * weight + sinf(bob) * 0.35f * bobAmp, swayY * 0.11f - fabsf(cosf(bob)) * 0.35f * bobAmp + 0.12f * kick, -0.9f * kick};
         T = Mul(T, K);
     }
 
@@ -407,8 +439,8 @@ void Draw() {
     be::SetTexture(1, nullptr, false);
     Light l = RoomLight(body, {eye.x, eye.y - 15, eye.z}, toCam);
     bool arms[200] = {};
-    for (int i = 8; i <= 43; i++) if (i <= 24 || i >= 27) arms[i] = true;
-    Bend bend[2] = {{8, 9, {-g_elbow[0], g_elbow[1], g_elbow[2]}}, {27, 28, {g_elbow[3], g_elbow[4], g_elbow[5]}}};
+    for (int i = rig->foreL; i <= rig->lastR; i++) if (i <= rig->lastL || i >= rig->foreR) arms[i] = true;
+    Bend bend[2] = {{rig->foreL, rig->handL, {-g_elbow[0], g_elbow[1], g_elbow[2]}}, {rig->foreR, rig->handR, {g_elbow[3], g_elbow[4], g_elbow[5]}}};
     for (auto& b : bend) {
         V3 w = Pt(T, Bone(body, b.hand).r[3]), e = Pt(T, Bone(body, b.fore).r[3]);
         b.wrist = w; b.dir = Norm(b.shoulder - w);
@@ -425,7 +457,8 @@ void Draw() {
     LogOnce("vm", "viewmodel: drawing");
     if (g_say) {
         g_say = false;
-        V3 b = haveGun ? Pt(T, Bone(gun, 0).r[3]) : V3{0, 0, 0}, h = Pt(T, Bone(body, 28).r[3]), e2 = Pt(T, Bone(body, 8).r[3]);
+        Log("vm: lag %.2f %.2f strafe %.2f dt %.4f", swayX, swayY, strafe, dt);
+        V3 b = haveGun ? Pt(T, Bone(gun, 0).r[3]) : V3{0, 0, 0}, h = Pt(T, Bone(body, rig->handR).r[3]), e2 = Pt(T, Bone(body, rig->foreL).r[3]);
         Log("vm: shots %d, state %d gun %d at %.1f %.1f %.1f, right hand %.1f %.1f %.1f, left elbow %.1f %.1f %.1f, triangles %d + %d, no texture %d, f %.0f c %.0f %.0f", g_seen, state, haveGun, b.x, b.y, b.z, h.x, h.y, h.z, e2.x, e2.y, e2.z, g_tris[0], g_tris[1], g_notex, g_f, g_cx, g_cy);
         Log("vm: ambient %.2f %.2f %.2f key %.2f %.2f %.2f from %.2f %.2f %.2f", l.ambient.x, l.ambient.y, l.ambient.z, l.key.x, l.key.y, l.key.z, l.dir.x, l.dir.y, l.dir.z);
     }
@@ -439,6 +472,7 @@ void Tune(const char* s) {
 }
 void Init() {
     g_vm.on = IniInt("Viewmodel", "Show", 0);
+    g_inertia = IniInt("Viewmodel", "Inertia", 100); if (g_inertia < 0) g_inertia = 0; if (g_inertia > 200) g_inertia = 200;
     const uint8_t* f = (const uint8_t*)0x5744c0;                 // (0xe9: another mod hooked it, still callable)
     if (!Readable(f, 0x20) || (*f != 0xe9 && memcmp(f, "\x83\xec\x34\x56\x8b\x74\x24\x3c", 8)) || memcmp(f + 8, "\x57\x8b\xf9\x85\xf6", 5)) {
         Log("viewmodel: this swat.exe build is not recognised - off");

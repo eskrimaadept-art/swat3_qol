@@ -284,6 +284,7 @@ void OverlayImage(const uint32_t* px, int w, int h, int x, int y) {
 static void OnPresent() {
     pages::FrameEnd();
     vm::NewFrame();
+    torch::FrameStart();
     rig::Frame();
     bool hud = g_hudFrame;
     g_hudFrame = false;
@@ -339,6 +340,7 @@ void QolInstall() {
     shell::Init();
     qc::Init();
     vm::Init();
+    torch::g_on = IniInt("Flashlight", "RealBeam", 0);
     Log("nametags: %s (max distance %d, text size %d)", q.tagsOn ? "on" : "off", q.tagsMaxDist, q.tagsTextSize);
     HookCallbacks cb;
     cb.freezeCursor = FreezeCursor;

@@ -103,6 +103,7 @@ static GameState g_gs;
 struct CB {                                       // must match cbuffer Frame in shader_src.h
     float vp[4], fogColor[4], fogParams[4], tfactor[4];
     int s0[4], s0b[4], s1[4], s1b[4], misc[4];
+    float l0[4], l1[4], l2[4];
 };
 struct Smp { uint8_t addrU, addrV, filter, aniso; };   // filter: 0 point, 1 linear, 2 linear+mips, 3 aniso
 struct Pipe {
@@ -247,6 +248,8 @@ static Smp StageSampler(const Stage& s) {
 }
 
 // The game's 3D state as a pipeline
+static Spot g_spot; static bool g_spotOn;
+void SetSpot(const Spot* s) { LOCKED; g_spotOn = s != nullptr; if (s) g_spot = *s; }
 static void GamePipe(Pipe& p) {
     const GameState& g = g_gs;
     memset(&p, 0, sizeof(p));
@@ -278,6 +281,12 @@ static void GamePipe(Pipe& p) {
         p.srv[i] = s.tex ? s.tex->srv : g_white;
         p.smp[i] = StageSampler(s);
         if (s.tex && s.keyed && (i == 0 || s.colorop != D3DTOP_DISABLE)) keyedTex = true;
+    }
+    if (g_spotOn && p.zenable && p.zwrite && !p.blend && g.st[0].tex) {
+        const Spot& s = g_spot;
+        c.l0[0] = s.pos[0]; c.l0[1] = s.pos[1]; c.l0[2] = s.pos[2]; c.l0[3] = s.power;
+        c.l1[0] = s.dir[0]; c.l1[1] = s.dir[1]; c.l1[2] = s.dir[2]; c.l1[3] = s.pz;
+        c.l2[0] = (float)(s.cx * g_scale); c.l2[1] = (float)(s.cy * g_scale); c.l2[2] = (float)(s.px / g_scale); c.l2[3] = (float)(s.py / g_scale);
     }
     if (g.st[0].colorop == D3DTOP_DISABLE) c.s1[0] = D3DTOP_DISABLE;
     // alpha test; colour keying (texels with the key are not drawn) works like an alpha test

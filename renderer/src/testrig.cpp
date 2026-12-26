@@ -93,6 +93,7 @@ void Frame() {
         else if (!strncmp(l, "shot ", 5)) { lstrcpynA(g_shot, l + 5, sizeof(g_shot)); be::GrabOutput(Save); return; }
         else if (!strncmp(l, "say ", 4)) Log("rig: %s [%u pictures, %u ms]", l + 4, be::g_presents, GetTickCount());
         else if (!strncmp(l, "vm ", 3)) vm::Tune(l + 3);
+        else if (!strncmp(l, "torch ", 6)) torch::g_on = atoi(l + 6);
         else if (!strncmp(l, "vmon ", 5)) vm::g_vm.on = atoi(l + 5);
         else if (!strncmp(l, "look", 4)) Look();
         else if (!strncmp(l, "quit", 4)) PostMessageA(HooksWindow(), WM_CLOSE, 0, 0);

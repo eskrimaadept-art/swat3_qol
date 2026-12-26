@@ -75,6 +75,20 @@ const Vec<CharView>* Chars(Projection* proj) {
     return &g_chars;
 }
 
+uint8_t* Me(float eye[3]) {
+    const Vec<CharView>* cs = Chars(nullptr);
+    if (!cs) return nullptr;
+    const float* M = (const float*)(*(uint8_t**)(QolRenderer() + 0x7c) + 0x2c);
+    float best = 20; uint8_t* me = nullptr;
+    for (auto& v : *cs) {
+        if (v.kind != 1 && v.kind != 3) continue;
+        float e[3]; for (int j = 0; j < 3; j++) e[j] = v.head[j] - 14 * M[3 + j];
+        float d = sqrtf(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        if (d < best) { best = d; me = v.c; eye[0] = *(float*)(v.c + 0x1c); eye[1] = *(float*)(v.c + 0x20) + v.eye; eye[2] = *(float*)(v.c + 0x24); }
+    }
+    return me;
+}
+
 struct Tag { int x, y; COLORREF color; char text[33]; float dist; };
 
 void Draw() {

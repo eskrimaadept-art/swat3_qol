@@ -68,6 +68,9 @@ cbuffer Frame : register(b0) {
     int4   g_s1b;
     int4   g_misc;       // alpha test func (0 = off, else D3DCMP 1..8), fog mode (0 off, 1 vertex, 2 exp, 3 exp2, 4 linear), specular add,
                          // sharp scaling of stage 0 (output pixels per texel x 1000, 0 = off)
+    float4 g_l0;         // flashlight: position in camera space, brightness (0 = off)
+    float4 g_l1;         //             direction, camera distance per unit of depth
+    float4 g_l2;         //             screen centre, camera x and y per pixel and unit of depth
 };
 Texture2D    g_t0 : register(t0);
 Texture2D    g_t1 : register(t1);
@@ -146,7 +149,27 @@ float2 SharpUV(Texture2D t, float2 uv, float k) {
     return (fl + f) / size;
 }
 
+// Light of the flashlight on a surface seen at this pixel
+float3 Torch(float2 sp, float depth) {
+    float3 P = float3((sp.x - 0.5 - g_l2.x) * g_l2.z, (g_l2.y - sp.y + 0.5) * g_l2.w, g_l1.w) * depth;
+    float3 N = cross(ddx(P), ddy(P));
+    N = normalize(N + float3(0, 0, -1e-9));
+    if (dot(N, P) > 0) N = -N;
+    float3 L = P - g_l0.xyz;
+    float d = max(length(L), 1.0);
+    L /= d;
+    float a = degrees(acos(clamp(dot(L, g_l1.xyz), -1.0, 1.0)));     // away from the middle of the beam
+    float core = 1.0 - smoothstep(3.0, 10.5, a);
+    float ring = exp(-(a - 10.0) * (a - 10.0) * 0.6) * 0.10;         // the reflector's edge
+    float spill = (1.0 - smoothstep(10.0, 27.0, a)) * 0.20;
+    float fall = 1.0 / (1.0 + (d / 420.0) * (d / 420.0)) * (1.0 - smoothstep(1800.0, 2600.0, d));
+    float lit = 0.25 + 0.75 * saturate(dot(N, -L));                  // rough surfaces, and the models are coarse
+    return float3(1.0, 0.97, 0.88) * ((core + ring + spill) * fall * lit * g_l0.w);
+}
+
 PSOut PSMain(VSOut i) {
+    float3 torch = 0;
+    if (g_l0.w > 0) torch = Torch(i.pos.xy, i.lin);
     float2 c0 = i.uv0;
     if (g_s0b.z == 1) c0 = i.uv1;
     float2 c1 = i.uv1;
@@ -187,6 +210,7 @@ PSOut PSMain(VSOut i) {
     }
 
     if (g_misc.z != 0) cur.rgb = saturate(cur.rgb + spec.rgb);
+    if (g_l0.w > 0) { float3 b = saturate(t0.rgb * torch); cur.rgb = cur.rgb + b - cur.rgb * b; }
 
     int fm = g_misc.y;
     if (fm != 0) {

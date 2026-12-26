@@ -63,6 +63,7 @@ struct CharView {                        // one character in the mission
 struct Projection { float kx, cx, ky, cy; };
 const Vec<CharView>* Chars(Projection* proj);   // this frame's characters (scanned once per frame)
 void NewFrame();
+uint8_t* Me(float eye[3]);               // the character whose eyes the camera is in, or nullptr; its eyes in the world
 void Draw();                             // names of officers in view
 }
 
@@ -81,6 +82,13 @@ extern Config g_vm;
 void Init();
 void NewFrame();
 void Tune(const char* numbers);          // test rig
+}
+
+// ---- flashlight (flashlight.cpp) -----------------------------------------------------------
+namespace torch {
+extern int g_on;                         // 1 = a real beam instead of the game's patch of light
+void FrameStart();
+void WorldDone();
 }
 
 // ---- controller (pad.cpp) ------------------------------------------------------------------

@@ -31,6 +31,11 @@ void SetRenderState6(uint32_t state, uint32_t value);
 void SetTextureStageState6(uint32_t stage, uint32_t type, uint32_t value);
 void SetTexture(uint32_t stage, Tex* t, bool keyed);           // keyed: texture uses its colour key
 void SetViewport(int x, int y, int w, int h, float minZ, float maxZ);
+struct Spot {                                                 // a beam of light in camera space (x right, y up, z forward)
+    float cx, cy, px, py, pz;                                 // pixel + depth -> camera space
+    float pos[3], dir[3], power;
+};
+void SetSpot(const Spot* s);                                  // for solid 3D drawing from now on; nullptr = off
 void Clear(uint32_t count, const D3DRECT* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil);
 void BeginScene();
 void EndScene();

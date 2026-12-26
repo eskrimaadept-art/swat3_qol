@@ -45,6 +45,7 @@ struct Option {
 #define RANGE(lo, hi, step, fmt) nullptr, 0, lo, hi, step, fmt
 
 static const Choice kOnOff[] = {{0, "OFF"}, {1, "ON"}};
+static const Choice kTorch[] = {{0, "ORIGINAL"}, {1, "REAL BEAM"}};
 static const Choice kDisplay[] = {{0, "WINDOW"}, {1, "FULL SCREEN"}};
 static const Choice kLimit[] = {{0, "OFF"}, {30, "30"}, {60, "60"}, {75, "75"}, {90, "90"}, {100, "100"}, {120, "120"}, {144, "144"}, {165, "165"}, {240, "240"}};
 static const Choice kFov[] = {{0, "NORMAL"}, {80, "80"}, {85, "85"}, {90, "90"}, {95, "95"}, {100, "100"}, {105, "105"}, {110, "110"}, {115, "115"}, {120, "120"}};
@@ -84,6 +85,7 @@ static const Option kGraphics[] = {
     {"GAMMA", &g_cfg.gamma, "Display", "Gamma", RANGE(50, 200, 5, "%d%%"), nullptr},
     {"SMOOTH MENUS", &g_cfg.smoothUI, "Display", "SmoothUI", LIST(kOnOff), nullptr},
     {"SHOW WEAPON", &vm::g_vm.on, "Viewmodel", "Show", LIST(kOnOff), nullptr},
+    {"FLASHLIGHT", &torch::g_on, "Flashlight", "RealBeam", LIST(kTorch), nullptr},
 };
 static const Option kController[] = {
     {"CONTROLLER", &g_pad.on, nullptr, nullptr, LIST(kOnOff), pad::Save},
@@ -95,7 +97,7 @@ static const Option kController[] = {
     {"RUN AT FULL TILT", &g_pad.run, nullptr, nullptr, LIST(kOnOff), pad::Save},
 };
 enum { P_GRAPHICS, P_CONTROLLER, P_BUTTONS, P_COUNT, P_MISSIONS = P_COUNT };
-static const int kRows[P_COUNT] = {16, 7, 16};
+static const int kRows[P_COUNT] = {17, 7, 16};
 static const char* const kBack[P_COUNT] = {"swopt_graphics", "swopt_controller", "swopt_buttons"};   // background pictures
 
 static void ValueText(const Option& o, char* out, int n) {
@@ -122,7 +124,7 @@ static void Step(const Option& o, int d) {
 }
 
 // ---- drawing a page --------------------------------------------------------------------------
-static const int kRowY = 76, kRowH = 26;
+static const int kRowY = 76, kRowH = 25;
 static int g_page = -1;                        // open page
 static int g_id;                               // control names must be unique
 
@@ -282,7 +284,7 @@ static void Command(const char* a) {
             g_cfg.fullscreen = d.fullscreen; g_cfg.vsync = d.vsync; g_cfg.fpsLimit = d.fpsLimit; g_cfg.fov = d.fov; g_cfg.drawDistance = d.drawDistance;
             g_cfg.msaa = d.msaa; g_cfg.fxaa = d.fxaa; g_cfg.anisotropy = d.anisotropy; g_cfg.mipmaps = d.mipmaps; g_cfg.sharpen = d.sharpen;
             g_cfg.contrast = d.contrast; g_cfg.saturation = d.saturation; g_cfg.gamma = d.gamma; g_cfg.smoothUI = d.smoothUI;
-            vm::g_vm.on = 0;
+            vm::g_vm.on = 0; torch::g_on = 0;
             g_ao = d.ambientOcclusion ? d.aoStrength : 0;
             for (auto& o : kGraphics) if (o.key) IniWriteInt(o.sec, o.key, *o.val);
             AOChanged();
