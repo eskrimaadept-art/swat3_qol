@@ -434,7 +434,7 @@ static bool WritePicture(const char* path, int rows, int button) {
 void Early() {
     for (int p = 0; p < P_COUNT; p++) {
         char path[MAX_PATH]; _snprintf(path, MAX_PATH, "%s%s.bmp", g_dir, kBack[p]); path[MAX_PATH - 1] = 0;
-        if (GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES) continue;
+        // (always written: the rows move when a version adds one)
         if (!WritePicture(path, kRows[p], 0)) Log("could not write %s (error %lu)", path, GetLastError());
     }
     char path[MAX_PATH];
