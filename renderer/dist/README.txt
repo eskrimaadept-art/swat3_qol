@@ -1,3 +1,12 @@
+SWAT 3 Direct3D 11 renderer 0.25.0
+==================================
+New: walking and running fit the ground covered, for everyone in the mission.
+  - Steps are quicker and longer where the game moved people faster than their legs, so feet stay
+    planted instead of sliding. In the first moment of setting off they can still slide a little.
+  - A new direction starts from the pose the legs are in, and the short halt after the first steps is gone.
+  - Only what you see changes: nobody moves faster or slower. Movement animation mods are treated the same way.
+  - Off: MatchSteps=0 under [Animation] in swat3d11.ini, or in the launcher (Gameplay, Animation).
+
 SWAT 3 Direct3D 11 renderer 0.24.0
 ==================================
 New, with SHOW WEAPON on: the weapon moves as you walk and run.

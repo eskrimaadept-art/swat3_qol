@@ -31,7 +31,7 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* e) {
         uintptr_t o; const char* m = ModuleOf(r->ExceptionAddress, &o);
         char exe[MAX_PATH]; GetModuleFileNameA(nullptr, exe, MAX_PATH);
         const char* en = strrchr(exe, '\\'); en = en ? en + 1 : exe;
-        if (_stricmp(m, "ddraw.dll") && _stricmp(m, en)) { LogOnce(_strdup(m), "note: exception %08lx inside %s (normally handled there)", code, m); return EXCEPTION_CONTINUE_SEARCH; }
+        if (_stricmp(m, "ddraw.dll") && _stricmp(m, en) && m[0] != '?') { LogOnce(_strdup(m), "note: exception %08lx inside %s (normally handled there)", code, m); return EXCEPTION_CONTINUE_SEARCH; }
     }
     count++;
     uintptr_t off; const char* mod = ModuleOf(r->ExceptionAddress, &off);

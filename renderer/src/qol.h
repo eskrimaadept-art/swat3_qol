@@ -85,6 +85,13 @@ void NewFrame();
 void Tune(const char* numbers);          // test rig
 }
 
+// ---- walking and running (loco.cpp) ---------------------------------------------------------
+namespace loco {
+extern int g_on;                         // 1 = steps fit the speed
+void Init();
+void Tune(const char* s);                // test rig
+}
+
 // ---- flashlight (flashlight.cpp) -----------------------------------------------------------
 namespace torch {
 extern int g_on;                         // 1 = a real beam instead of the game's patch of light

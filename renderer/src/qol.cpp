@@ -341,6 +341,7 @@ void QolInstall() {
     qc::Init();
     vm::Init();
     torch::Init();
+    loco::Init();
     Log("nametags: %s (max distance %d, text size %d)", q.tagsOn ? "on" : "off", q.tagsMaxDist, q.tagsTextSize);
     HookCallbacks cb;
     cb.freezeCursor = FreezeCursor;
