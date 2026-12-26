@@ -28,3 +28,6 @@ swat3d11_menu.*
 swat3d11_settings.*
 swat3d11_planning.*
 swat3d11_debrief.*
+
+# Launcher picture (game art)
+swat3d11_launcher.*

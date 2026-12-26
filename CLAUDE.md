@@ -3,8 +3,9 @@
 Mods for SWAT 3 (1999, GOG Elite Edition) by Marvin (not a coder: explain things plainly, no jargon).
 
 ## Parts
-- `launcher/` - SWAT3Launcher.exe: settings for the renderer / QoL / ragdoll ini files, mod manager
-  (game's own Mods folder + `Mods=` line in swat.ini), Play button. Win32, single file.
+- `launcher/` - SWAT3Launcher.exe 2.0: settings for swat3d11.ini, mod manager (game's own Mods folder + `Mods=`
+  line in swat.ini), Play button. C# / WPF, `launcher.cs` + `ui.xaml`. Its defaults must match the mod's own.
+  Its picture `swat3d11_launcher.jpg` is game art: never commit it. The old Win32 one (1.0.1) is in git history.
 - `renderer/` - ddraw.dll (Direct3D 11 renderer, base name swat3d11, ini swat3d11.ini) with the QoL
   features built in (command menu, nametags, quick restrain, game fixes, controller support in `pad.cpp`, and the
   GRAPHICS / CONTROLLER pages in the game's Options menu and the custom mission list in `options.cpp`, menu navigation and the
@@ -26,5 +27,4 @@ On Marvin's PC: `renderer/build.bat` (Visual Studio) makes `renderer/build/msvc/
 `renderer/src/testrig.cpp` is a test helper, asleep unless the environment has SWAT3D11_TEST=1: it runs
 the real game off-screen and plays commands and a simulated controller from `swat3d11_test.txt`.
 Cross-compiled with llvm-mingw (i686 for the game DLLs, which must be 32-bit; x86_64 for the launcher).
-Launcher: windres launcher.rc -> res, then clang++ -O2 -mwindows launcher.cpp + res
--lcomctl32 -lshell32 -luser32 -lgdi32 (add -DLAUNCHER_TEST for the -tab/-flip/-save test switches).
+Launcher: `launcher\build.bat` (the C# 5 compiler that comes with Windows). Test switches: -dir, -exe, -page, -shot.
