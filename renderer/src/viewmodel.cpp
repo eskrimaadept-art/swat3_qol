@@ -283,7 +283,7 @@ static const Shape* GunShape(const Skin& s, int group) {
     return r;
 }
 static int g_move = 100, g_lower = 1;                             // walking motion, per cent; weapon lowered while running
-static float g_run[6] = {-26, 6, 20, 3, -2.8f, 1};                 // running: yaw, pitch, roll, offset
+static float g_run[6] = {-35, -25, 11, 5, 4.2f, 5};                 // running: yaw, pitch, roll, offset
 static int g_vmLog, g_fake; static float g_fakeStep;               // for testing: 1 = as if walking, 2 = running, at this point of a step
 static int g_inertia = 100;                                      // how much the weapon trails the view, per cent
 static void DrawFlash(const Skin& s, int group, const Mat& T, float size) {
@@ -323,7 +323,7 @@ void Draw() {
     g_drawn = true;
     torch::WorldDone();
     static uint8_t* lastMe; static uint8_t* lastItem; static Mat hold, cur; static bool have; static LONGLONG lastT; static V3 lastEye, lastF;
-    static int lastShots; static float kick, kickV, tilt, stride, pace, moving, running, sinceShot = 9, lagX, lagY, lagVX, lagVY, strafe, flash;
+    static int lastShots; static float kick, kickV, tilt, stride, pace, moving, running, shortGun, sinceShot = 9, lagX, lagY, lagVX, lagVY, strafe, flash;
     if (!g_vm.on || g_rawVfov < 1.0f) { have = false; return; }
     uint8_t* R = QolRenderer();
     if (!Readable(R, 0x80) || !Readable(At<void*>(R, 0x7c), 0x5c)) return;
@@ -425,7 +425,7 @@ void Draw() {
         Mat pose = {{{gs->side.x, gs->up.x, gs->fwd.x}, {gs->side.y, gs->up.y, gs->fwd.y}, {gs->side.z, gs->up.z, gs->fwd.z}, {0, 0, 0}}};
         Mat want = Mul(pose, Turn(-g_tune[3] - 6 * tilt, g_tune[4] + 9 * tilt, g_tune[5] - 24 * tilt));
         // Rifles start at the shoulder; the shorter the weapon, the further out it is held
-        float out = (22 - gs->length) / 8; out = out < 0 ? 0 : out > 1 ? 1 : out;
+        float out = (22 - gs->length) / 8; out = out < 0 ? 0 : out > 1 ? 1 : out; shortGun = out;
         V3 at = {g_tune[0] + 0.4f * tilt - 1.2f * out, g_tune[1] + 2.0f * tilt + 0.9f * out, g_tune[2] + 5.0f * tilt + 13 * out};
         want.r[3] = at - Dir(want, gs->rear);
         cur = have ? Mix(cur, want, 1 - expf(-dt * 13)) : want;
@@ -435,10 +435,10 @@ void Draw() {
     have = true; lastMe = me; lastEye = eye; lastF = cf;
     {
         V3 at = {g_tune[0], g_tune[1], g_tune[2]};
-        float w = moving * (1 + 1.0f * running) * g_move / 100, sw = stride * w, dip = (stride * stride - 0.4f) * w, run = running;
+        float w = moving * (1 + 1.0f * running) * g_move / 100, sw = stride * w, dip = (stride * stride - 0.4f) * w * (1 - 0.6f * running), run = running;
         Mat K = Turn(swayX + 2.1f * sw + g_run[0] * run, 1.6f * kick + swayY - 1.1f * dip + g_run[1] * run,
                      0.6f * kick - 0.7f * swayX - 1.5f * strafe * weight + 2.2f * sw + g_run[2] * run);
-        K.r[3] = at - Dir(K, at) + V3{swayX * 0.13f - 0.3f * strafe * weight + 0.75f * sw + g_run[3] * run, swayY * 0.11f - 0.6f * dip + 0.12f * kick + g_run[4] * run, -0.9f * kick + g_run[5] * run};
+        K.r[3] = at - Dir(K, at) + V3{swayX * 0.13f - 0.3f * strafe * weight + 0.75f * sw + g_run[3] * run, swayY * 0.11f - 0.6f * dip + 0.12f * kick + (g_run[4] + -0.5f * shortGun) * run, -0.9f * kick + g_run[5] * run};
         T = Mul(T, K);
     }
 
