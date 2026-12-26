@@ -164,6 +164,10 @@ bool OnBlit(void* src, int srcW, int srcH, const RECT& s, const RECT& d);
 bool OnFill(const RECT& d);
 void Flush();                            // text still waiting to be drawn
 void FrameEnd();
+// pictures in memory that text is written on before they are shown
+void SheetClear(void* s);
+void SheetFill(void* s, const RECT& d, int w, int h);
+void SheetBlit(void* dst, int dw, int dh, void* src, int sw, int sh, const RECT& s, const RECT& d);
 }
 
 // ---- pages in the game's options menu (options.cpp) ----------------------------------------

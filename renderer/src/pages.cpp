@@ -121,7 +121,7 @@ static void Draw(Kept* e, int x, int y) {                          // drawn wher
 
 // ---- pictures over the whole screen --------------------------------------------------------------
 struct Picture { const char* file; int bright; shell::Art art; be::Tex* t; bool tried; };
-static Picture g_pics[] = {{"swat3d11_settings", 185, {}, nullptr, false}, {"swat3d11_menu", 110, {}, nullptr, false}, {"swat3d11_planning", 165, {}, nullptr, false}};
+static Picture g_pics[] = {{"swat3d11_settings", 185, {}, nullptr, false}, {"swat3d11_menu", 110, {}, nullptr, false}, {"swat3d11_planning", 165, {}, nullptr, false}, {"swat3d11_debrief", 190, {}, nullptr, false}};
 static Picture* Pic(int i) {
     Picture& p = g_pics[i];
     if (!p.tried) {
@@ -176,7 +176,8 @@ static bool ReadPage() {                       // the page on top: its name and 
 }
 static bool Is(const char* s) { return !lstrcmpiA(g_name, s); }
 static bool Starts(const char* s) { return !_strnicmp(g_name, s, strlen(s)); }
-static bool Known() { return Is("Options") || Starts("Keymap_") || Starts("custom_chat") || Is("NewCareer") || Is("RestoreCareer") || Starts("swopt_") || Starts("MCOps"); }
+static bool Debrief() { return Starts("coopdebrief") || Starts("careerdebrief") || Is("deathmatchdebrief") || Is("lmsdebrief") || Starts("teamdeathmatchdebrief"); }
+static bool Known() { return Debrief() || Is("Options") || Starts("Keymap_") || Starts("custom_chat") || Is("NewCareer") || Is("RestoreCareer") || Starts("swopt_") || Starts("MCOps"); }
 
 static void Title(Canvas& c, const char* s) { c.Text(s, 44, 43, 21, 0xf2f5fa, 255, 0, 0, FW_BOLD, 1.5); }
 static void Cell(Canvas& c, double x0, double y0, double x1, double y1) { c.Rect(x0, y0, x1, y1, 0x000000, 130); c.Frame(x0, y0, x1, y1, kLine, 120); }
@@ -224,7 +225,78 @@ static void PaintPlanning(Canvas& c) {         // mission planning in single pla
         }
     }
 }
+// ---- the debriefing: custom missions, career (alone and together), deathmatches ----
+static Vec<int> g_rows;                        // tops of the lines of numbers on its first page
+enum { kRow = 13 };
+static void ReadRows() {
+    g_rows.n = 0;
+    if (!Is("coopdebrief") && !Is("careerdebrief") && !Is("careerdebrief_sp")) return;
+    static const int count[] = {4, 4, 5, 2};
+    int y[40], n = 0;
+    for (auto& t : g_ctls) if (t.text && t.r.left >= 583 && t.r.left <= 596 && t.r.top < 312 && n < 40) y[n++] = t.r.top;
+    if (n != 15) return;
+    for (int i = 1; i < n; i++) for (int j = i; j > 0 && y[j] < y[j - 1]; j--) { int q = y[j]; y[j] = y[j - 1]; y[j - 1] = q; }
+    for (int g = 0, i = 0; g < 4; i += count[g++]) for (int k = 0; k < count[g]; k++) g_rows.push(y[i] + 1 + k * kRow);
+}
+static bool HasPic(const char* s) { for (auto& t : g_ctls) if (!lstrcmpiA(t.pic, s)) return true; return false; }
+static void Head(Canvas& c, const char* s, double x, double base) { c.Text(s, x, base, 8.6, kAccent, 255, 0, 0, FW_SEMIBOLD, 0.6); }
+static void Table(Canvas& c, const char* head, double x, double y, int n, double h, double w1, double x2, double w2) {
+    if (head) Head(c, head, x, y - 5);
+    for (int i = 0; i < n; i++) { Cell(c, x, y + i * h, x + w1, y + (i + 1) * h); Cell(c, x2, y + i * h, x2 + w2, y + (i + 1) * h); }
+}
+static void PaintDebrief(Canvas& c) {
+    bool career = Starts("career"), dm = !career && !Starts("coop"), team = Starts("team");
+    c.Rect(8, 10, 792, 324, 0x060a12, 176); c.Frame(8, 10, 792, 324, 0x8090a8, 150); c.Rect(8, 7, 792, 10, kAccent, 235);
+    c.Rect(8, 324, 792, 376, 0x060a12, 120);
+    c.Rect(8, 376, 792, 592, 0x060a12, 176); c.Frame(8, 376, 792, 592, 0x8090a8, 150);
+    if (career) c.Text("DEBRIEFING", 782, g_rows.n ? 29 : 38, g_rows.n ? 13 : 17, 0xf2f5fa, 255, 2, 0, FW_BOLD, 1.5);
+    else c.Text("DEBRIEFING", dm && !team ? 112 : 284, 358, 15, 0xf2f5fa, 255, 0, 0, FW_BOLD, 1.2);
+    c.Rect(dm ? 456 : 440, 336, 788, 370, 0x000000, 150); c.Frame(dm ? 456 : 440, 336, 788, 370, kLine, 200);
+    c.Text(dm ? "WINNER" : "MISSION OUTCOME", dm ? 468 : 452, 358, 9.5, kLabel, 255, 0, 0, FW_SEMIBOLD, 0.8);
+
+    if (Is("coopdebrief") || Is("careerdebrief") || Is("careerdebrief_sp")) {
+        Cell(c, 17, 25, 498, 45); Cell(c, 17, 54, 498, 312);
+        static const char* heads[] = {"HOSTAGES", "CIVILIANS", "SUSPECTS", "OFFICERS"};
+        static const int first[] = {0, 4, 8, 13, 15};
+        if (g_rows.n == 15) for (int g = 0; g < 4; g++) Table(c, heads[g], 583, g_rows[first[g]], first[g + 1] - first[g], kRow, 128, 722, 50);
+    } else if (dm) {
+        Cell(c, 200, 12, 784, 312);
+        for (auto& t : g_ctls) if (!t.text && t.r.left == 13 && t.r.right == 188) {
+            c.Rect(204, t.r.bottom + 1, 780, t.r.bottom + 2, kLine, 80);
+        }
+    } else if (Starts("careerdebrief_squad") || Starts("careerdebrief_sp_squad")) {
+        Table(c, "CAREER TOTALS", 56, 185, 6, 15, 129, 194, 50);
+        Table(c, "SUSPECTS", 302, 114, 5, 15, 129, 440, 50); Table(c, "OFFICERS", 302, 243, 2, 15, 129, 440, 50);
+        Table(c, "CIVILIANS", 564, 116, 4, 15, 129, 702, 50); Table(c, "HOSTAGES", 564, 213, 4, 15, 129, 702, 50);
+    } else {                                                       // one element: five officers
+        static const struct { const char* s; uint32_t c; } team5[] = {{"LEADER", 0x5d4a78}, {"R1", 0x9c2233}, {"R2", 0x9c2233}, {"B1", 0x28559a}, {"B2", 0x28559a}};
+        Title(c, strstr(g_name, "_e2") ? "ELEMENT 2" : "ELEMENT 1");
+        for (int i = 0; i < 6; i++) Cell(c, 12, 157 + i * 15, 142, 172 + i * 15);
+        if (career) Cell(c, 12, 247, 142, 263);
+        Cell(c, 150, 157, 191, 172);
+        for (int i = 0; i < 5; i++) {
+            double x = 150 + i * 129.25;
+            c.Rect(x + 20, 67, x + 122, 117, 0x000000, 130); c.Frame(x + 20, 67, x + 122, 117, kLine, 160);
+            c.Rect(x, 117, x + 122, 134, team5[i].c, 235); c.Text(team5[i].s, x + 116, 129.5, 7.6, 0xffffff, 255, 2, 0, FW_SEMIBOLD, 0.4);
+            c.Rect(x, 134, x + 122, 153, 0x000000, 150); c.Frame(x, 117, x + 122, 153, team5[i].c, 255);
+            for (int k = 0; k < 5; k++) Cell(c, x, 172 + k * 15, x + 41, 187 + k * 15);
+            c.Rect(x + 41, 172, x + 122, 247, 0x000000, 130); c.Frame(x + 41, 172, x + 122, 247, kLine, 120);
+            if (career) Cell(c, x, 247, x + 122, 263);
+        }
+    }
+    bool chat = false, names = false;                              // the lower half: radio, players, the mission
+    for (auto& t : g_ctls) { if (t.r.left == 18 && t.r.top == 387) chat = true; if (t.r.left == 453 && t.r.top == 385) names = true; }
+    if (Starts("careerdebrief_sp") || HasPic("debrief_chat_fill")) chat = names = false;
+    if (chat) { Cell(c, 15, 385, 426, 524); Cell(c, 15, 527, 426, 546); }
+    if (names) for (int i = 0; i < 10; i++) Cell(c, 452, 385 + i * 16.1, 579, 385 + (i + 1) * 16.1);
+    c.Rect(584, 384, 585, 546, kLine, 200);
+    Head(c, "MISSION", 594, 409);
+    c.Rect(650, 416, 781, 515, 0x000000, 255); c.Frame(650, 416, 781, 515, 0x8090a8, 200);
+    Cell(c, 587, 521, 782, 543);
+    c.Rect(17, 549, 783, 550, kLine, 200);
+}
 static void Paint(Canvas& c) {
+    if (Debrief()) return PaintDebrief(c);
     if (Starts("MCOps")) return PaintPlanning(c);
     c.Rect(36, 60, 769, 568, 0x060a12, 176); c.Frame(36, 60, 769, 568, 0x8090a8, 150);
     c.Rect(36, 57, 769, 60, kAccent, 235);
@@ -256,7 +328,7 @@ static void Paint(Canvas& c) {
 }
 
 // ---- buttons ---------------------------------------------------------------------------------------
-enum { K_BUTTON, K_LEFT, K_RIGHT, K_UP, K_DOWN, K_BOX, K_GREY, K_HEAD, K_TAB, K_CHECK, K_ROWS, K_SEAL, K_AMMO };
+enum { K_BUTTON, K_LEFT, K_RIGHT, K_UP, K_DOWN, K_BOX, K_GREY, K_HEAD, K_TAB, K_CHECK, K_ROWS, K_SEAL, K_AMMO, K_NOTHING };
 struct Look { const char* pic; int kind; const char* label; double x0, x1; };   // x0..x1: only this part of its place (0 = all)
 static const Look kLooks[] = {
     {"op_return_button", K_BUTTON, "Return"}, {"op_chat_button", K_BUTTON, "Custom Chat"}, {"op_keymap_button", K_BUTTON, "Keyboard Mapping"}, {"op_credits_button", K_BUTTON, "Credits"},
@@ -281,6 +353,12 @@ static const Look kPlanning[] = {              // only on the redrawn planning p
     {"ops-coop_l-arrow", K_LEFT, ""}, {"ops-coop_r-arrow", K_RIGHT, ""},
     {"ops_coop_fields", K_ROWS, ""}, {"ops_kill_field", K_ROWS, ""}, {"wp_ammoslot", K_AMMO, ""},
 };
+static const Look kDebrief[] = {
+    {"dbrf-main-button", K_BUTTON, "Main"}, {"dbrf-callup-button", K_BUTTON, "Call Up"}, {"dbrf-replay-button", K_BUTTON, "Replay"}, {"dbrf-ops-button", K_BUTTON, "Ops"}, {"dbrf-hq-button", K_BUTTON, "H.Q."},
+    {"dbrf-mission-button", K_TAB, "MISSION"}, {"dbrf-elem1-button", K_TAB, "ELEMENT 1"}, {"dbrf-elem2-button", K_TAB, "ELEMENT 2"}, {"dbrf-squad-button", K_TAB, "CAREER"},
+    {"debrief_chat_fill", K_NOTHING, ""},
+};
+static const Look kTeams[] = { {"dbrf-elem1-button", K_TAB, "GOOD GUYS"}, {"dbrf-elem2-button", K_TAB, "BAD GUYS"} };
 static void PaintLook(Canvas& c, const Look& l, int state, double w, double h) {
     static const uint32_t ink[4] = {0xe6ebf3, 0xffd628, 0xffffff, 0x6a7280};
     if (l.kind == K_CHECK) {                   // off, off + mouse, on, off + disabled, on + disabled, on + mouse
@@ -296,7 +374,7 @@ static void PaintLook(Canvas& c, const Look& l, int state, double w, double h) {
         static const uint32_t in[4] = {0x1c2638, 0x3b4a68, 0x8a6a10, 0x141a26}, edge[4] = {0x8494b0, 0xffd628, 0xffd628, 0x3a4252};
         c.Rect(0, 0, w - 1, h, in[state], 240); c.Frame(0, 0, w - 1, h, edge[state], 235);
         if (state == 2) c.Rect(0, 0, w - 1, 3, kAccent, 255);
-        c.Text(l.label, (w - 1) / 2, h / 2 + 5, 10.4, t, 255, 1, strlen(l.label) > 8 ? w - 14 : 0, FW_BOLD, 0.4);
+        c.Text(l.label, (w - 1) / 2, h / 2 + 5, w < 80 ? 8.6 : 10.4, t, 255, 1, strlen(l.label) > 8 ? w - (w < 80 ? 8 : 14) : 0, FW_BOLD, 0.4);
         return;
     }
     if (l.kind == K_SEAL) {
@@ -331,6 +409,35 @@ static void PaintLook(Canvas& c, const Look& l, int state, double w, double h) {
     } else if (l.kind == K_GREY) { c.Rect(0, 0, w, h, 0x0a0e16, 255); c.Text(l.label, 0, h - 1.5, 9.5, 0x6a7280, 255, 0, 0, FW_SEMIBOLD, 0.5); }
     else c.Text(l.label, 2, h - 5, 9.5, kAccent, 255, 0, 0, FW_SEMIBOLD, 0.5);
 }
+// The debriefing's pictures that only hold a word or a colour: the outcome, and the plates behind names
+static bool Plate(void* src, const RECT& s, const RECT& d) {
+    int w = d.right - d.left, h = d.bottom - d.top;
+    if (((w == 55 && h == 48) || (w == 48 && h == 48) || (w == 37 && h == 63))) {   // no face, badge or medal: a black picture
+        for (int y = 4; y < h && s.top + y < s.bottom; y += 5) for (int x = 2; x < w && s.left + x < s.right; x += 4) if (SurfacePixel(src, s.left + x, s.top + y) & 0xf0f0f0) return false;
+        return true;
+    }
+    bool outcome = d.left == 637 && d.top == 341, plate = d.left == 13 && w == 175 && h == 18;
+    if ((!outcome && !plate) || s.right - s.left != w) return false;
+    if (outcome && (Starts("dea") || Starts("lms") || Starts("team"))) return false;
+    int r = 0, g = 0, b = 0, n = 0;
+    for (int y = 3; y < h - 3; y++) for (int x = 4; x < (outcome ? w - 4 : 44); x++) {
+        uint32_t p = SurfacePixel(src, s.left + x, s.top + y); int R = p >> 16 & 255, G = p >> 8 & 255, B = p & 255;
+        if (outcome && R < 110 && G < 110 && B < 110) continue;
+        r += R; g += G; b += B; n++;
+    }
+    if (!n) return false;
+    uint32_t col = outcome ? (r > b ? 0xff4a3c : 0x58d08a) : (uint32_t)(r / n) << 16 | (g / n) << 8 | (b / n);
+    char key[120]; _snprintf(key, sizeof(key), "o|%d|%06x|%d|%d", outcome, col, w, h);
+    Kept* e = Find(key);
+    if (!e->t) {
+        Canvas c; c.Init(w, h, g_scale);
+        if (outcome) c.Text(r > b ? "FAILED" : "SUCCESSFUL", w - 6, 18, 12.5, col, 255, 2, 0, FW_BOLD, 1);
+        else { c.Rect(0, 0, w, h, 0x000000, 150); c.Rect(0, 0, 46, h, col, 235); c.Frame(0, 0, w, h, col, 255); }
+        Store(e, c, w, h);
+    }
+    Draw(e, d.left, d.top);
+    return true;
+}
 static bool Button(int srcW, const RECT& s, const RECT& d) {
     int w = d.right - d.left, h = d.bottom - d.top;
     for (auto& t : g_ctls) {
@@ -338,13 +445,18 @@ static bool Button(int srcW, const RECT& s, const RECT& d) {
         if (t.text && g_page && !lstrcmpiA(t.pic, "gttag")) return true;   // the plate behind the game type: ours is there
         if (t.text) continue;
         const Look* hit = nullptr;
-        if (g_page) for (auto& l : kPlanning) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
+        if (g_page && Debrief()) {
+            if (Starts("team")) for (auto& l : kTeams) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
+            if (!hit) for (auto& l : kDebrief) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
+            if (hit && hit->kind == K_NOTHING) return true;
+        }
+        if (g_page && !hit) for (auto& l : kPlanning) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
         if (!hit) for (auto& l : kLooks) if (!lstrcmpiA(l.pic, t.pic)) { hit = &l; break; }
         if (hit) {
             const Look& l = *hit;
             int frames = (int)((double)srcW / (w > 0 ? w : 1) + 0.5); if (frames < 1) frames = 1;
             int state = (int)((s.left + 2) * frames / srcW); if (state < 0) state = 0; if (state > 5) state = 5;
-            char key[120]; _snprintf(key, sizeof(key), "b|%s|%d|%d|%d", l.pic, state, w, h); key[119] = 0;
+            char key[120]; _snprintf(key, sizeof(key), "b|%s|%.12s|%d|%d|%d", l.pic, l.label, state, w, h); key[119] = 0;
             Kept* e = Find(key);
             if (!e->t) { Canvas c; c.Init(w, h, g_scale); PaintLook(c, l, state, w, h); Store(e, c, w, h); }
             Draw(e, d.left, d.top);
@@ -366,7 +478,13 @@ static Strip* StripOf(void* s, int w, int h) {
         uint32_t c = SurfacePixel(s, x, 0); int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
         if (r > 30 && abs(r - g) < 14 && b < 24) e.at[e.n++] = (short)x;
     }
-    if (e.n < 96) return &e;
+    if (e.n < 96) {                                                // other fonts mark with other colours, on a purple row
+        int purple = 0, other = 0;
+        for (int x = 0; x < w; x++) { uint32_t c = SurfacePixel(s, x, 0); if ((c >> 16 & 255) > 240 && (c >> 8 & 255) < 12 && (c & 255) > 240) purple++; else other++; }
+        if (purple < w * 3 / 4 || other < 200 || other > 235) return &e;
+        e.n = 0;
+        for (int x = 0; x < w && e.n < 240; x++) { uint32_t c = SurfacePixel(s, x, 0); if (!((c >> 16 & 255) > 240 && (c >> 8 & 255) < 12 && (c & 255) > 240)) e.at[e.n++] = (short)x; }
+    }
     int peak = 0;
     auto lum = [&](int x, int y) { uint32_t c = SurfacePixel(s, x, y); int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255; return r > 240 && g < 12 && b > 240 ? 0 : r > g ? (r > b ? r : b) : (g > b ? g : b); };
     int x0 = e.at['H' - 32], x1 = e.at['H' - 31]; e.top = h; e.base = 0;
@@ -379,6 +497,7 @@ static Strip* StripOf(void* s, int w, int h) {
     if (n && e.base - e.top >= 5) { e.color = (sr / n) << 16 | (sg / n) << 8 | (sb / n); e.ok = true; }
     return &e;
 }
+static bool g_sheet;                           // these letters come from a hidden picture: its spaces are letters too
 static struct { Strip* s; char t[160]; int n, x0, x1, y; } g_run;
 void Flush() {
     if (!g_run.n) return;
@@ -387,6 +506,13 @@ void Flush() {
     if (!n) return;
     if (g_page && Starts("MCOps") && g_run.y >= 484 && g_run.y < 516 && g_run.x0 < 470) return;   // names above the tabs: they are on the tabs now
     Strip& s = *g_run.s;
+    if (g_page && Debrief()) {
+        if (g_run.y >= 311 && g_run.y < 334 && g_run.x1 < 372) return;   // these are on the tabs too
+        if (g_run.x0 >= 583) for (int i = 0; i < g_rows.n; i++) {      // names and numbers on one line
+            int dy = (int)floor(g_rows[i] + (kRow + s.base - s.top) / 2.0 - s.base - g_run.y + 0.5);
+            if (abs(dy) <= 6) { g_run.y += dy; break; }
+        }
+    }
     double w = g_run.x1 - g_run.x0, cap = s.base - s.top;
     if (g_page && Starts("swopt_") && g_run.y < 30 && g_run.x0 < 60) {     // our own pages' titles, like the game's pages
         char key[120]; _snprintf(key, sizeof(key), "h|%.100s", g_run.t); key[119] = 0;
@@ -416,11 +542,43 @@ static bool Letter(void* src, int srcW, int srcH, const RECT& s, const RECT& d) 
     for (int i = 0; i < e->n && i < 224; i++) if (abs(e->at[i] - s.left) <= 1) { k = i; break; }
     if (k < 0) return false;
     int y = d.top - s.top;
+    if (g_page && d.left >= 200 && d.top < 312 && (Is("deathmatchdebrief") || Is("lmsdebrief") || Starts("teamdeathmatchdebrief")) && ((k == 0 && !(g_run.n && g_run.t[g_run.n - 1] > '9')) || k > 94)) { Flush(); return true; }   // columns of numbers: each on its own
     if (g_run.n && (g_run.s != e || g_run.y != y || d.left < g_run.x1 - 2 || d.left - g_run.x1 > 16 || g_run.n > 150)) Flush();
     if (!g_run.n) { g_run.s = e; g_run.y = y; g_run.x0 = d.left; }
-    else if (d.left - g_run.x1 >= 4 && g_run.t[g_run.n - 1] != ' ') g_run.t[g_run.n++] = ' ';
+    else if (!g_sheet && d.left - g_run.x1 >= 4 && g_run.t[g_run.n - 1] != ' ') g_run.t[g_run.n++] = ' ';
     g_run.t[g_run.n++] = (char)(32 + k);
     g_run.x1 = d.right;
+    return true;
+}
+
+// Text that scrolls is written on a hidden picture first, which is then copied to the screen: remember its letters.
+struct Sheet { void* s; int w, h; struct L { void* src; int sw, sh; RECT s, d; }; Vec<L> l; };
+static Sheet g_sheets[6]; static int g_sheetNext;
+static Sheet* SheetOf(void* s) { for (auto& e : g_sheets) if (e.s == s) return &e; return nullptr; }
+void SheetClear(void* s) { if (Sheet* e = SheetOf(s)) { e->s = nullptr; e->l.n = 0; } }
+void SheetFill(void* s, const RECT& d, int w, int h) { if (d.left <= 0 && d.top <= 0 && d.right >= w && d.bottom >= h) SheetClear(s); }
+void SheetBlit(void* dst, int dw, int dh, void* src, int sw, int sh, const RECT& s, const RECT& d) {
+    if (sw < 1000 || sh > 40 || !g_cfg.modernMenu || ctx::InGame()) { if (!(sw >= 1000 && sh <= 40)) SheetFill(dst, d, dw, dh); return; }
+    if (dw < 100 || dh < 40 || dw >= 800) return;
+    Sheet* e = SheetOf(dst);
+    if (!e) { e = &g_sheets[g_sheetNext++ % 6]; e->s = dst; e->w = dw; e->h = dh; e->l.n = 0; }
+    if (e->l.n >= 6000) return;
+    Sheet::L l = {src, sw, sh, s, d}; e->l.push(l);
+}
+static bool Letter(void* src, int srcW, int srcH, const RECT& s, const RECT& d);
+static bool SheetShow(void* src, int srcW, int srcH, const RECT& s, const RECT& d) {
+    Sheet* e = SheetOf(src);
+    if (!e || !e->l.n || e->w != srcW || e->h != srcH) return false;
+    for (int i = 0; i < e->l.n; i++) { auto& l = e->l[i]; if (!StripOf(l.src, l.sw, l.sh)->ok) return false; }   // a font we cannot read: as it was
+    g_sheet = true;
+    for (int i = 0; i < e->l.n; i++) {
+        auto& l = e->l[i]; Strip* f = StripOf(l.src, l.sw, l.sh);
+        int y = l.d.top - l.s.top;
+        if (y + f->top < s.top || y + f->base > s.bottom) continue;  // only whole lines
+        RECT q = {l.d.left + d.left - s.left, l.d.top + d.top - s.top, l.d.right + d.left - s.left, l.d.bottom + d.top - s.top};
+        Letter(l.src, l.sw, l.sh, l.s, q);
+    }
+    Flush(); g_sheet = false;
     return true;
 }
 
@@ -433,13 +591,14 @@ bool Background() {                            // the game draws a screen's 800x
     if (k != g_scale) { g_scale = k; for (auto& e : g_kept) if (e.t) { be::TexDestroy(e.t); e.t = nullptr; } }
     g_menu = true;
     if (!ReadPage() || !Known()) return false;
-    Picture* p = Starts("MCOps") ? Pic(2) : nullptr;
+    Picture* p = Debrief() ? Pic(3) : Starts("MCOps") ? Pic(2) : nullptr;
     if (!p) p = Pic(0); if (!p) p = Pic(1);
     if (!p) return false;
     g_page = true;
+    if (Debrief()) ReadRows(); else g_rows.n = 0;
     shell::DrawArt(p->t, p->art.w, p->art.h, 255);
     uint32_t sum = 0;                                              // the boxes follow the page's texts
-    for (auto& t : g_ctls) if (t.text) sum = sum * 31 + t.r.left * 7 + t.r.top;
+    for (auto& t : g_ctls) if (t.text || Debrief()) sum = sum * 31 + t.r.left * 7 + t.r.top;
     char key[120]; _snprintf(key, sizeof(key), "p|%s|%x", g_name, sum);
     Kept* e = Find(key);
     if (!e->t) { Canvas c; c.Init(800, 600, g_scale); Paint(c); Store(e, c, 800, 600); }
@@ -450,6 +609,8 @@ bool OnBlit(void* src, int srcW, int srcH, const RECT& s, const RECT& d) {
     if (!g_menu) return false;
     if (Letter(src, srcW, srcH, s, d)) return true;
     Flush();
+    if (g_page && SheetShow(src, srcW, srcH, s, d)) return true;
+    if (g_page && Debrief() && Plate(src, s, d)) return true;
     return Button(srcW, s, d);
 }
 bool OnFill(const RECT& d) {                   // black behind a value: our boxes are there already

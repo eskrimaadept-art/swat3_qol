@@ -1,3 +1,13 @@
+SWAT 3 Direct3D 11 renderer 0.27.0
+==================================
+New: the debriefing is redrawn at the screen's own resolution, over a picture that fills the whole screen.
+  - All of its pages: mission, both elements, career, and the deathmatch score tables.
+  - Put a wide picture named swat3d11_debrief.jpg next to swat.exe. Without it, the settings picture
+    (swat3d11_settings.jpg) is used, then the main menu's. No pictures are included.
+  - Long texts that scroll (objectives, mission and weapon descriptions) are sharp too.
+  - Not redrawn yet: career and standard mission planning, multiplayer planning, pop-up windows and the
+    two career ending screens.
+
 SWAT 3 Direct3D 11 renderer 0.26.0
 ==================================
 New option: bullet wounds and blood on people who are shot.

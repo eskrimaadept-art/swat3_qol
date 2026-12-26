@@ -252,7 +252,7 @@ struct Surface : IDirectDrawSurface4Stub {
         pitch = ((w * fmt.bpp / 8) + 3) & ~3;
         if (k == K_TEX || k == K_PLAIN || k == K_ZBUF) bits = (uint8_t*)calloc((size_t)pitch * (h > 0 ? h : 1), 1);
     }
-    ~Surface() {
+    ~Surface() { pages::SheetClear(this);
         for (auto& t : gpu) if (t) be::TexDestroy(t);
         free(bits); free(screenSnap);
         if (dc) { SelectObject(dc, dcOld); DeleteObject(dib); DeleteDC(dc); }
@@ -603,6 +603,7 @@ static HRESULT DoBltImpl(Surface* dst, RECT* dr, Surface* src, RECT* sr, DWORD f
         if (dst->Screen() && dst->kind != K_PRIMARY && pages::OnFill(d)) return DD_OK;
         if (dst->Screen()) { be::Fill(&d, FillToARGB(dst, raw)); if (dst->kind == K_PRIMARY) PresentFrame(); return DD_OK; }
         if (!dst->bits) return DD_OK;
+        pages::SheetFill(dst, d, dst->w, dst->h);
         int b = dst->fmt.bpp / 8;
         for (int y = d.top < 0 ? 0 : d.top; y < d.bottom && y < dst->h; y++)
             for (int x = d.left < 0 ? 0 : d.left; x < d.right && x < dst->w; x++) WritePx(dst->bits + (size_t)y * dst->pitch + (size_t)x * b, dst->fmt.bpp, raw);
@@ -655,7 +656,7 @@ static HRESULT DoBltImpl(Surface* dst, RECT* dr, Surface* src, RECT* sr, DWORD f
             }
         }
     } else {
-        if (dst->bits && src->bits) { CpuBlit(dst, d, src, s, key && src->hasKey); dst->Changed(); }
+        if (dst->bits && src->bits) { pages::SheetBlit(dst, dst->w, dst->h, src, src->w, src->h, s, d); CpuBlit(dst, d, src, s, key && src->hasKey); dst->Changed(); }
     }
     if ((f & DDBLT_KEYSRCOVERRIDE) && fx) { src->hasKey = saveHas; src->keyLo = saveLo; src->keyHi = saveHi; src->dirty[1] = src->dirty[3] = true; }
     return DD_OK;
@@ -723,6 +724,7 @@ HRESULT Surface::LockImpl(RECT* r, DDSURFACEDESC2* d, DWORD f, HANDLE) {
     return DD_OK;
 }
 HRESULT Surface::Unlock(RECT*) {
+    if (!Screen()) pages::SheetClear(this);
     if (Screen()) {
         double tu = NowMs();
         struct T { double t; ~T() { g_fr.lockMs += NowMs() - t; } } timer = {tu};
