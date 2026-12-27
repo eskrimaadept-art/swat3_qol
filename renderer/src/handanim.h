@@ -104,6 +104,15 @@ static int g_now = -1; static float g_t; static Pose g_last, g_from; static floa
 static void Leave() { g_have = false; g_now = -1; }
 static void Play(int clip, float mix) { g_now = clip; g_t = 0; if (g_have && mix > 0) { g_from = g_last; g_mix = g_mixLen = mix; } else g_mix = 0; }
 
+// The game hides the magazine for a moment near the end of its own reload; here the hand has it all along
+static void WatchMagazine(const Skin& s, int state) {
+    static uint8_t* skin;
+    if (state == 3 && skin == s.skin) return;
+    skin = s.skin;
+    uint8_t** mats = At<uint8_t**>(s.skin, 0x94); int n = At<int>(s.skin, 0x98);
+    for (int i = 0; i < 100; i++) g_partShown[i] = i < n && Readable(mats + i, 4) && Readable(mats[i], 0x38) && (mats[i][0x34] & 1);
+}
+
 static const Pose* Update(const Skin& gun, uint8_t* item, int state, int shots, float dt, int muzzle) {
     static int lastState, lastShots;
     int was = lastState, fired = shots != lastShots; lastState = state; lastShots = shots;
@@ -112,18 +121,23 @@ static const Pose* Update(const Skin& gun, uint8_t* item, int state, int shots, 
     if (g_id) { g_id = false; Identify(gun, item); }
     const Shape* sh = GunShape(gun, muzzle); V3 grip;
     if (!g_on || !Load() || !sh || !Grip(gun, *sh, muzzle, &grip)) { Leave(); return nullptr; }
-    static const float kReload = 3.3f;                          // the game's own magazine change, in seconds
+    WatchMagazine(gun, state);
+    static uint8_t* lastSkin; bool other = lastSkin != gun.skin; lastSkin = gun.skin;
+    // The game's own magazine change takes 3.3 s, 2.6 s with an empty weapon: by then the hand is back on the rifle
+    static const float kReload = 3.3f, kReloadEmpty = 3.04f;
     float rate = 1;
     if (g_now < 0) { Play(state == 1 ? DRAW : state == 2 ? HOLSTER : state == 3 ? empty ? RELOAD_EMPTY : RELOAD : FIRE, 0); if (g_now == FIRE) g_t = 99; }
     else if (state != was) {
-        if (state == 1) Play(DRAW, 0);
+        // (taking out: the game shows the old weapon for another 0.3 s, which stays down)
+        if (state == 1) { if (was != 2) Play(DRAW, 0); }
         else if (state == 2) Play(HOLSTER, 0.08f);
         else if (state == 3) Play(empty ? RELOAD_EMPTY : RELOAD, 0.08f);
-        else if (was == 3 && g_t < g_clip[g_now].Length()) { Play(FIRE, 0.2f); g_t = 99; }      // cut short
-        else if (state == 0 && was == 2) Play(DRAW, 0.1f);
+        else if (was == 3 && g_t < g_clip[g_now].Length() * 0.8f) { Play(FIRE, 0.2f); g_t = 99; }      // cut short
+        else if (state == 0 && g_now == HOLSTER) Play(DRAW, 0.1f);
     }
+    else if (state == 1 && other) Play(DRAW, 0);
     if (state == 0 && fired) Play(FIRE, 0.03f);
-    if (g_now == RELOAD || g_now == RELOAD_EMPTY) rate = g_clip[g_now].Length() / kReload;
+    if (g_now == RELOAD || g_now == RELOAD_EMPTY) rate = g_clip[g_now].Length() / (g_now == RELOAD ? kReload : kReloadEmpty);
     g_t += dt * rate;
     int clip = g_now; float t = g_t;
     if (g_clipAsked >= 0 && g_clipAsked < CLIPS) { clip = g_clipAsked; t = g_stop; }

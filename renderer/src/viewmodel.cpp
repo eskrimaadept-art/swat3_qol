@@ -168,6 +168,7 @@ static Mat Swing(V3 from, V3 to, V3 pivot) {                    // the shortest 
     return m;
 }
 
+static bool g_partShown[100];                                   // surfaces to draw even while the game hides them
 // want: which bones to draw (nullptr = all). joints: where those bones are instead of where the game has them.
 // part: a surface that has moved by itself (the magazine), by the start of its name
 static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* want, const Bend* bend, const Mat* joints = nullptr, const char* part = nullptr, const Mat* partAt = nullptr) {
@@ -238,11 +239,12 @@ static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* wa
     }
     for (int g = 0; g < ng; g++) {
         int mi = gr[4 * g], first = gr[4 * g + 1], cnt = gr[4 * g + 2];
-        if (!Readable(mats + mi, 4) || !Readable(mats[mi], 0x38) || !(mats[mi][0x34] & 1) || first + cnt > nt) continue;
+        if (!Readable(mats + mi, 4) || !Readable(mats[mi], 0x38) || first + cnt > nt) continue;
+        bool moved = part && !_strnicmp((char*)mats[mi], part, strlen(part));
+        if (!(mats[mi][0x34] & 1) && !(moved && mi < 100 && g_partShown[mi])) continue;
         uint8_t* img = At<uint8_t*>(mats[mi], 0x20);
         uint8_t* lvl = Readable(img, 0x44) && At<int>(img, 0x40) > 0 ? At<uint8_t*>(img, 0x30) : nullptr;
         if (!Readable(lvl, 0x1c)) continue;
-        bool moved = part && !_strnicmp((char*)mats[mi], part, strlen(part));
         for (int i = first; i < first + cnt; i++) {
             const uint16_t* t = tr + 4 * i; Vert v[3]; bool ok = true;
             for (int k = 0; k < 3 && ok; k++) {
@@ -478,6 +480,13 @@ void Draw() {
     static Mat K; K = Mul({{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, hands::g_push}}, Mul(Inv(T0), T));
     const hands::Pose* hp = haveGun && muzzle >= 0 && rig->bones == 52 ? hands::Update(gun, item, state, g_seen, dt, muzzle) : (hands::Leave(), nullptr);
 
+    if (g_vmLog == 2) {
+        int magOn = -1; uint8_t** mt = haveGun ? At<uint8_t**>(gun.skin, 0x94) : nullptr;
+        for (int i = 0; mt && i < At<int>(gun.skin, 0x98) && i < 100; i++) if (Readable(mt + i, 4) && Readable(mt[i], 0x38) && !_strnicmp((char*)mt[i], "MAG", 3)) magOn = mt[i][0x34] & 1;
+        static char was[160]; char line[160];
+        sprintf(line, "state %d slot %d gun %d %.6s muzzle %d hp %d clip %d mag %d", state, me[0x914], haveGun, haveGun ? (char*)gun.skin + 4 : "", muzzle >= 0, hp != nullptr, hands::g_now, magOn);
+        if (strcmp(line, was)) { strcpy(was, line); Log("vmh %u %s t %.2f gun y %.1f", GetTickCount(), line, hands::g_t, hp ? hp->gun.r[3].y : 0.f); }
+    }
     if (hp) K.r[3] = K.r[3] + V3{-1.0f, -3.4f, 1.0f} * running;      // (held further out: lower while running)
     int vw, vh; be::GetVirtualMode(&vw, &vh);
     g_cx = At<float>(R, 0x44); g_cy = At<float>(R, 0x48);

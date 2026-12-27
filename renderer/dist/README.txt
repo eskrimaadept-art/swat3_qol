@@ -1,3 +1,10 @@
+SWAT 3 Direct3D 11 renderer 0.31.1
+==================================
+Fixed, with the new M4 animations on:
+  - The magazine vanished from the rifle for a moment near the end of a reload.
+  - The end of the reload with an empty magazine was cut short.
+  - The M4 came up again briefly when changing to another weapon.
+
 SWAT 3 Direct3D 11 renderer 0.31.0
 ==================================
 Trial, with SHOW WEAPON on: newer first person animations for the M4 (off at first).
