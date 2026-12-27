@@ -22,8 +22,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("SWAT 3 Launcher")]
-[assembly: AssemblyVersion("2.4.1.0")]
-[assembly: AssemblyFileVersion("2.4.1.0")]
+[assembly: AssemblyVersion("2.5.0.0")]
+[assembly: AssemblyFileVersion("2.5.0.0")]
 
 static class Ini {
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WritePrivateProfileString(string s, string k, string v, string f);
@@ -113,6 +113,7 @@ class Launcher {
         Add("Weapon sway when looking", "How far the gun trails behind when you turn", "Viewmodel", "Inertia", "100", Range(0, 200, 10));
         Add("Weapon motion when walking", "How much the gun swings with your steps", "Viewmodel", "WalkMotion", "100", Range(0, 200, 10));
         Add("Lower weapon when running", "Muzzle towards the ground until you fire", "Viewmodel", "LowerWhenRunning", "1");
+        Add("New M4 animations (trial)", "Smoother holding, firing and reloading; needs swat3d11_m4.anim in the game folder", "Viewmodel", "NewAnimations", "0");
         Add("Flashlight", "The real beam lights walls, floors and people alike", "Flashlight", "RealBeam", "0", List("0:Original|1:Real beam"));
         curGroup = "Animation";
         Add("Match steps to speed", "Feet stay planted instead of sliding when anyone walks or runs", "Animation", "MatchSteps", "1");
@@ -400,7 +401,7 @@ class Launcher {
         bool was = false;
         t.Tick += delegate { bool r = Running(); if (r == was) return; was = r; if (!r && game != null) { game = null; w.WindowState = WindowState.Normal; w.Activate(); } if (page == "Play") ShowPlay(); };
         t.Start();
-        F<TextBlock>("Foot").Text = "Launcher 2.4.1";
+        F<TextBlock>("Foot").Text = "Launcher 2.5.0";
     }
 
     [STAThread] static void Main(string[] a) {

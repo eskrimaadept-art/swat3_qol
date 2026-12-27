@@ -168,8 +168,9 @@ static Mat Swing(V3 from, V3 to, V3 pivot) {                    // the shortest 
     return m;
 }
 
-// want: which bones to draw (nullptr = all)
-static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* want, const Bend* bend) {
+// want: which bones to draw (nullptr = all). joints: where those bones are instead of where the game has them.
+// part: a surface that has moved by itself (the magazine), by the start of its name
+static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* want, const Bend* bend, const Mat* joints = nullptr, const char* part = nullptr, const Mat* partAt = nullptr) {
     uint8_t* m = s.mesh;
     const uint16_t* vt = At<uint16_t*>(m, 0x34); int nv = At<int>(m, 0x30);          // uv, position, normal, colour
     int npos = At<int>(m, 0x38), nblend = At<int>(m, 0x40);
@@ -199,6 +200,21 @@ static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* wa
             if (all > 0) for (auto& f : fw) f.p[npos + i] /= all;
         }
     }
+    static Vec<V3> posed;
+    if (joints && want) {
+        const V3* rest = At<V3*>(m, 0x3c); const uint16_t* as = At<uint16_t*>(m, 0x6c); int na = At<int>(m, 0x68);
+        if (!Readable(rest, npos * 12)) return;
+        posed.resize(np); memset((void*)posed.p, 0, np * sizeof(V3));
+        for (int i = 0; i < na; i++) if (as[4 * i] < s.nbones && want[as[4 * i]])
+            for (int k = as[4 * i + 1], e = k + as[4 * i + 2]; k < e && k < npos; k++) posed.p[k] = Pt(joints[as[4 * i]], rest[k]);
+        const uint16_t* b = At<uint16_t*>(m, 0x48);
+        for (int i = 0; i < nblend; i++) {                      // seams: only as far as they belong to the arms
+            int n = *b++; float in = 0; V3 sum = {0, 0, 0};
+            for (int k = 0; k < n; k++, b += 3) { float w; memcpy(&w, b + 1, 4); if (b[0] < np && use.p[b[0]]) { in += w; sum = sum + posed.p[b[0]] * w; } }
+            if (in > 0) posed.p[npos + i] = sum * (1 / in);
+        }
+        pos = posed.p;
+    }
     static Vec<V3> cp, nrm; cp.resize(np); nrm.resize(np);
     for (int i = 0; i < np; i++) {
         V3 q = Pt(T, pos[i]);
@@ -213,6 +229,7 @@ static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* wa
     auto P = [&](int v) { return v < nv ? (int)vt[4 * v + 1] : 0; };
     // The two sides of a triangle keep their order through T only if T does not mirror
     float side = Dot(Cross(T.r[0], T.r[1]), T.r[2]) < 0 ? -1.f : 1.f;
+    if (posed.size() && pos == posed.p) side = -side;            // (these bones are already in camera space, which mirrors)
     for (int i = 0; i < nt; i++) {
         int a = P(tr[4 * i]), b = P(tr[4 * i + 1]), c = P(tr[4 * i + 2]);
         if (a >= np || b >= np || c >= np || !(use.p[a] && use.p[b] && use.p[c])) continue;
@@ -225,14 +242,17 @@ static void DrawSkin(const Skin& s, const Mat& T, const Light& l, const bool* wa
         uint8_t* img = At<uint8_t*>(mats[mi], 0x20);
         uint8_t* lvl = Readable(img, 0x44) && At<int>(img, 0x40) > 0 ? At<uint8_t*>(img, 0x30) : nullptr;
         if (!Readable(lvl, 0x1c)) continue;
+        bool moved = part && !_strnicmp((char*)mats[mi], part, strlen(part));
         for (int i = first; i < first + cnt; i++) {
             const uint16_t* t = tr + 4 * i; Vert v[3]; bool ok = true;
             for (int k = 0; k < 3 && ok; k++) {
                 int q = P(t[k]), w = t[k] < nv ? vt[4 * t[k]] : 0;
                 if (q >= np || w >= nuv || !use.p[q]) { ok = false; break; }
-                float d = Dot(Norm(nrm.p[q]), l.dir); if (d < 0) d = 0;
+                V3 nn = Norm(nrm.p[q]);
+                if (moved) nn = Dir(*partAt, nn);
+                float d = Dot(nn, l.dir); if (d < 0) d = 0;
                 float c[3] = {l.ambient.x + l.key.x * d, l.ambient.y + l.key.y * d, l.ambient.z + l.key.z * d};
-                v[k].p = cp.p[q]; v[k].u = uv[2 * w]; v[k].v = uv[2 * w + 1]; v[k].c = 0xff000000;
+                v[k].p = moved ? Pt(*partAt, cp.p[q]) : cp.p[q]; v[k].u = uv[2 * w]; v[k].v = uv[2 * w + 1]; v[k].c = 0xff000000;
                 for (int j = 0; j < 3; j++) { float x = c[j] * 210; v[k].c |= (uint32_t)(x > 255 ? 255 : x < 0 ? 0 : x) << (16 - 8 * j); }
             }
             if (ok) Tri(v[0], v[1], v[2]);
@@ -292,6 +312,7 @@ static const Shape* GunShape(const Skin& s, int group) {
     const Shape* r = &cache[next]; next = (next + 1) & 15;
     return r;
 }
+#include "handanim.h"
 static int g_move = 100, g_lower = 1;                             // walking motion, per cent; weapon lowered while running
 static float g_run[6] = {-35, -25, 11, 5, 4.2f, 5};                 // running: yaw, pitch, roll, offset
 static int g_vmLog, g_fake; static float g_fakeStep;               // for testing: 1 = as if walking, 2 = running, at this point of a step
@@ -443,6 +464,7 @@ void Draw() {
         hold = Mul(B, T);
     }
     have = true; lastMe = me; lastEye = eye; lastF = cf;
+    Mat T0 = T;
     {
         V3 at = {g_tune[0], g_tune[1], g_tune[2]};
         float w = moving * (1 + 1.0f * running) * g_move / 100, sw = stride * w, dip = (stride * stride - 0.4f) * w * (1 - 0.6f * running), run = running;
@@ -452,9 +474,14 @@ void Draw() {
         T = Mul(T, K);
     }
 
+    // Hand animations made for first person, where there are any for this weapon
+    static Mat K; K = Mul({{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, hands::g_push}}, Mul(Inv(T0), T));
+    const hands::Pose* hp = haveGun && muzzle >= 0 && rig->bones == 52 ? hands::Update(gun, item, state, g_seen, dt, muzzle) : (hands::Leave(), nullptr);
+
+    if (hp) K.r[3] = K.r[3] + V3{-1.0f, -3.4f, 1.0f} * running;      // (held further out: lower while running)
     int vw, vh; be::GetVirtualMode(&vw, &vh);
     g_cx = At<float>(R, 0x44); g_cy = At<float>(R, 0x48);
-    g_f = g_cy / tanf(g_tune[6] * 0.5f * 0.0174532925f);
+    g_f = g_cy / tanf((hp ? hands::g_fov : g_tune[6]) * 0.5f * 0.0174532925f);
     be::SaveState();
     be::SetViewport(0, 0, vw, vh, 0, 1);
     be::Clear(0, nullptr, D3DCLEAR_ZBUFFER, 0, 1, 0);
@@ -479,8 +506,15 @@ void Draw() {
         b.turn = Swing(Norm(e - w), b.dir, w);
     }
     g_tris[0] = g_tris[1] = g_notex = 0;
-    DrawSkin(body, T, l, arms, bend);
-    if (haveGun) DrawSkin(gun, T, l, nullptr, nullptr);
+    if (hp) {
+        T = Mul(hp->gunFromWorld, K);
+        Mat back = Mul(Mul(Inv(K), hp->magazine), K);
+        DrawSkin(body, K, l, hands::g_want, nullptr, hp->bone);
+        DrawSkin(gun, T, l, nullptr, nullptr, nullptr, "MAG", &back);
+    } else {
+        DrawSkin(body, T, l, arms, bend);
+        if (haveGun) DrawSkin(gun, T, l, nullptr, nullptr);
+    }
     if (flash > 0) {
         if (muzzle >= 0 && (g_forceFlash || !Silenced(gun))) DrawFlash(gun, muzzle, T, 4.5f);
         flash -= dt;
@@ -497,6 +531,9 @@ void Draw() {
 }
 
 void Tune(const char* s) {
+    if (!strncmp(s, "id", 2)) { hands::g_id = true; return; }
+    if (!strncmp(s, "hands", 5)) { sscanf(s + 5, "%d %f %f %f %f", &hands::g_on, &hands::g_fov, &hands::g_push.x, &hands::g_push.y, &hands::g_push.z); return; }
+    if (!strncmp(s, "hold", 4)) { hands::g_stop = -1; hands::g_clipAsked = -1; sscanf(s + 4, "%d %f", &hands::g_clipAsked, &hands::g_stop); return; }
     if (!strncmp(s, "log", 3)) { g_vmLog = atoi(s + 3); return; }
     if (!strncmp(s, "fake", 4)) { sscanf(s + 4, "%d %f", &g_fake, &g_fakeStep); return; }
     if (!strncmp(s, "run", 3)) { sscanf(s + 3, "%f %f %f %f %f %f", g_run, g_run + 1, g_run + 2, g_run + 3, g_run + 4, g_run + 5); return; }
@@ -510,6 +547,7 @@ void Init() {
     g_move = IniInt("Viewmodel", "WalkMotion", 100); if (g_move < 0) g_move = 0; if (g_move > 200) g_move = 200;
     g_lower = IniInt("Viewmodel", "LowerWhenRunning", 1);
     g_inertia = IniInt("Viewmodel", "Inertia", 100); if (g_inertia < 0) g_inertia = 0; if (g_inertia > 200) g_inertia = 200;
+    hands::Init();
     const uint8_t* f = (const uint8_t*)0x5744c0;                 // (0xe9: another mod hooked it, still callable)
     if (!Readable(f, 0x20) || (*f != 0xe9 && memcmp(f, "\x83\xec\x34\x56\x8b\x74\x24\x3c", 8)) || memcmp(f + 8, "\x57\x8b\xf9\x85\xf6", 5)) {
         Log("viewmodel: this swat.exe build is not recognised - off");

@@ -31,3 +31,8 @@ swat3d11_debrief.*
 
 # Launcher picture (game art)
 swat3d11_launcher.*
+
+# Animation packs and what is made from them (other people's work)
+*.anim
+*.glb
+*.fbx

@@ -1,3 +1,15 @@
+SWAT 3 Direct3D 11 renderer 0.31.0
+==================================
+Trial, with SHOW WEAPON on: newer first person animations for the M4 (off at first).
+  - Your officer's own arms and the installed M4, moved by animations made for first person: holding,
+    firing, two magazine changes (after an empty magazine the bolt is released), drawing, putting away.
+    The magazine leaves the rifle with the hand. Timing, aim and ammunition stay the game's.
+  - NewAnimations=1 under [Viewmodel] in swat3d11.ini, or in the launcher (Gameplay, First person).
+  - Needs swat3d11_m4.anim next to swat.exe. It is not included: tools/convert_arms.py in the source makes
+    it from "M4 - FPS Weapon Animations Pack (v.1)" by BarcodeGames, CC BY 4.0,
+    https://sketchfab.com/3d-models/m4-fps-weapon-animations-pack-v1-662fc74dda2646cfb48fc610705768ef
+    (changed: only its movements are used, fitted to SWAT 3's officer). Without the file nothing changes.
+
 SWAT 3 Direct3D 11 renderer 0.30.0
 ==================================
 Ragdolls (trial): the moment before the fall is made anew.
