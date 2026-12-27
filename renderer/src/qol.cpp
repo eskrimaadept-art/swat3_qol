@@ -283,6 +283,7 @@ void OverlayImage(const uint32_t* px, int w, int h, int x, int y) {
 // ---- per frame ----------------------------------------------------------------------------
 static void OnPresent() {
     pages::FrameEnd();
+    doll::Frame();
     vm::NewFrame();
     torch::FrameStart();
     rig::Frame();
@@ -343,6 +344,7 @@ void QolInstall() {
     torch::Init();
     loco::Init();
     gore::Init();
+    doll::Init();
     Log("nametags: %s (max distance %d, text size %d)", q.tagsOn ? "on" : "off", q.tagsMaxDist, q.tagsTextSize);
     HookCallbacks cb;
     cb.freezeCursor = FreezeCursor;

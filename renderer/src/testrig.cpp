@@ -53,7 +53,7 @@ static void Look() {
         e && Readable(e + 0x678, 4) ? *(float*)(e + 0x678) : -1, e && Readable(e + 0x55c, 4) ? *(int*)(e + 0x55c) : -1,
         r && Readable(r, 0x54) ? *(float*)(r + 0x4c) : 0, r && Readable(r, 0x54) ? *(float*)(r + 0x50) : 0);
     const Vec<tags::CharView>* cs = ctx::InGame() ? tags::Chars(nullptr) : nullptr;
-    int left = 7;
+    int left = 40;
     if (cs) for (auto& c : *cs) if (left-- > 0) Log("rig: char %p %s role %d eye %.0f state %d at %.0f %.0f %.0f, camera %.0f %.0f %.0f", c.c, c.name, c.role, *(float*)(c.c + 0x9d4), c.state,
         *(float*)(c.c + 0x1c), *(float*)(c.c + 0x20), *(float*)(c.c + 0x24), c.chest[0], c.chest[1], c.chest[2]);
 }
@@ -96,6 +96,7 @@ void Frame() {
         else if (!strncmp(l, "vm ", 3)) vm::Tune(l + 3);
         else if (!strncmp(l, "loco ", 5)) loco::Tune(l + 5);
         else if (!strncmp(l, "gore ", 5)) gore::Tune(l + 5);
+        else if (!strncmp(l, "doll ", 5)) doll::Tune(l + 5);
         else if (!strncmp(l, "torch ", 6)) torch::g_on = atoi(l + 6);
         else if (!strncmp(l, "vmon ", 5)) vm::g_vm.on = atoi(l + 5);
         else if (!strncmp(l, "look", 4)) Look();

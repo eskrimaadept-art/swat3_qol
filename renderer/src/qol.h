@@ -99,6 +99,13 @@ void Init();
 void Frame(); void Tune(const char* s);  // test rig
 }
 
+// ---- the dead fall as solid bodies (ragdoll.cpp) ----------------------------------------------------
+namespace doll {
+extern int g_on;
+void Init();                             // after loco::Init: works on top of it
+void Frame(); void Tune(const char* s);
+}
+
 // ---- flashlight (flashlight.cpp) -----------------------------------------------------------
 namespace torch {
 extern int g_on;                         // 1 = a real beam instead of the game's patch of light

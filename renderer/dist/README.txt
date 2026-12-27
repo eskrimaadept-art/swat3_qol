@@ -1,3 +1,15 @@
+SWAT 3 Direct3D 11 renderer 0.28.0
+==================================
+New option (trial): ragdolls. People who are killed fall as a real body instead of a fixed animation.
+  - Their knees give way, they tip over the way they lean or were shot, and they come to rest against
+    walls, stairs, furniture, doors and each other. Shots after that still move them.
+  - For the first second their muscles follow the game's own death animation, then they go limp.
+  - Only people who are killed. Somebody who is only wounded still uses the game's own animations.
+  - Only what you see changes: nothing about how the mission plays. In multiplayer everybody sees their own version.
+  - Off to begin with. On: Deaths=1 under [Ragdoll] in swat3d11.ini, or in the launcher (Gameplay, Ragdolls).
+  - Do not use it together with the old ragdoll plug-in (dsound.dll + swat3ragdoll.ini).
+  - Uses Jolt Physics by Jorrit Rouwe (MIT licence, see JoltPhysics-LICENSE.txt).
+
 SWAT 3 Direct3D 11 renderer 0.27.0
 ==================================
 New: the debriefing is redrawn at the screen's own resolution, over a picture that fills the whole screen.
