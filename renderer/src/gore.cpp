@@ -165,6 +165,7 @@ static void Spray(const char* what, const float* pos, const float* out) {
     kSpawn(name, pos, out, nullptr);
     if (g_rig) Log("gore: %s light %.2f", name, light);
 }
+void Spurt(const float* pos, const float* out) { if (g_on && !kPaintball() && kBloodOn() && Spurts()) Spray("s3g_hit", pos, out); }
 static void __cdecl Hit(int id, float* pos, float* dir, const char* params) {
     memcpy(g_pos, pos, 12); memcpy(g_out, pos + 7, 12);
     if (id > 0) kEffect(id, pos, dir, params);

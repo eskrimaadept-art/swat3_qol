@@ -298,7 +298,8 @@ struct Doll {
     Ref<GroupFilterTable> groups;
     bool slack, asleep; int hits, tick; Vec3 pushed;
     // the moment before the fall: hit, they stagger and reach for the wound
-    float react; bool chosen, steps, stands; int wound; Vec3 at; bool hand[2]; int first; Vec3 way; float far_, hunch, sink; Vec3 cu, cl, cf, foot[2]; float footY[2];
+    float react; bool chosen, stands; int kind, wound; Vec3 at; bool hand[2]; Vec3 way; float hunch, sink, writhe, seed; Vec3 cu, cl, cf;
+    Vec3 foot[2], from[2], to[2]; float stand, floor_, turned[2]; int swing, bad, steps; float swingAt, swingFor, off, flail; Vec3 offDir; float gasp; bool told;
 };
 static Array<Doll*> g_dolls;
 static int g_group;
@@ -499,45 +500,77 @@ static bool Ray(Vec3Arg a, Vec3Arg b, float* k) {      // against the level and 
     RayCastResult r; bool hit = g_sys->GetNarrowPhaseQueryNoLock().CastRay(RRayCast(RVec3(a * kM), (b - a) * kM), r, {}, f);
     *k = hit ? r.mFraction : 1; return hit;
 }
+enum Kind { GUT, TORSO, LEG, ARM };
+static float Wave(float seed, float t) { return 0.5f * sinf(t * 5.1f + seed) + 0.3f * sinf(t * 8.7f + seed * 2.3f) + 0.2f * sinf(t * 13.9f + seed * 3.7f); }      // -1..1, never the same twice
+static Quat About(Vec3Arg axis, float deg) { return Quat::sRotation(Unit(axis, Vec3::sAxisY()), deg * kDeg); }
 static void React(Doll* d, int part, Vec3Arg at) {
-    d->chosen = true; d->react = 0; d->wound = -1;
+    d->chosen = true; d->react = 0; d->wound = -1; d->swing = -1; d->bad = -1; d->steps = 0; d->off = d->flail = d->gasp = 0; d->swingAt = 0;
     if (g_react <= 0 || d->lying || part == HEAD) return;
     const Mat* w = d->w0; Vec3 fl = Bp(d, w, B_LFOOT), fr = Bp(d, w, B_RFOOT);
-    float high = d->org[HIPS].GetY() - Min(fl.GetY(), fr.GetY()); bool upright = d->cu.GetY() > 0.75f;
-    if (high < 14 || d->cu.GetY() < 0.5f) return;
-    bool stands = high > 26 && upright && fabsf(fl.GetY() - fr.GetY()) < 9, leg = part >= LTHIGH;
-    if (g_force < 0 && Rnd() < 0.15f) return;
-    d->react = g_force >= 0 ? g_force : (stands ? 0.65f + 0.6f * Rnd() : 0.4f + 0.3f * Rnd()) * (leg ? 0.75f : 1.0f) * g_react;
-    d->stands = stands; d->hunch = ((part == HIPS ? 34 : 22) + 14 * Rnd()) * kDeg;
-    d->sink = stands ? Max(0.5f, 3.5f + 2 * Rnd() - (d->bent[LCALF] + d->bent[RCALF]) * 2.5f) : 0;       // (some stand with bent knees already)
-    // where the wound is on the part, on the side a hand can get to
+    float high = d->org[HIPS].GetY() - Min(fl.GetY(), fr.GetY());
+    if (high < 14 || d->cu.GetY() < 0.5f || (g_force < 0 && Rnd() < 0.12f)) return;
+    d->stands = high > 26 && d->cu.GetY() > 0.75f && fabsf(fl.GetY() - fr.GetY()) < 9;
     Vec3 o = BI().GetRotation(d->id[part]).Conjugated() * (at - Vec3(BI().GetPosition(d->id[part])) / kM);
+    d->kind = part >= LTHIGH ? LEG : part >= LUPPER ? ARM : part == HIPS || o.Dot(d->cu) < -2.5f ? GUT : TORSO;
+    if (d->kind == LEG) d->bad = part >= RTHIGH;
+    static const float least[4] = {1.5f, 1.0f, 1.3f, 1.3f}, more[4] = {1.3f, 1.1f, 1.1f, 1.0f};      // seconds on their feet, by wound
+    d->react = g_force >= 0 ? g_force : (least[d->kind] + more[d->kind] * Rnd()) * (d->stands ? 1 : 0.4f) * g_react;
+    d->writhe = (1.8f + 2.2f * Rnd()) * Min(g_react, 1.5f); d->seed = Rnd() * 40;
+    static const float bow[4] = {38, 26, 24, 16}; d->hunch = bow[d->kind] + 12 * Rnd();
+    d->sink = d->stands ? Max(0.5f, 2.5f + 2 * Rnd() - (d->bent[LCALF] + d->bent[RCALF]) * 2.0f) : 0;       // (some stand with bent knees already)
+    // where the wound is on the part, on the side a hand can get to
     if (part == CHEST || part == HIPS) o = d->cl * Clamp(o.Dot(d->cl), -5.0f, 5.0f) + d->cu * Clamp(o.Dot(d->cu), part == CHEST ? -7.0f : -1.0f, part == CHEST ? 8.0f : 4.0f) + d->cf * 5.8f;
     else {
         int b = d->bi[kLead[part]]; Vec3 ax = Unit(d->org[part] - J(w[b].r[3]), -d->cu); float al = Clamp(o.Dot(ax), -4.0f, 4.0f);
         o = ax * al + Unit(d->cf - ax * ax.Dot(d->cf), d->cf) * 3.2f;
     }
     d->at = o; d->wound = part; d->hand[0] = d->hand[1] = false;
-    if (part == LCALF || part == LFOOT || part == RCALF || part == RFOOT) d->wound = part;       // too low for a hand
-    else if (part >= LUPPER && part <= LHAND) d->hand[1] = true;
-    else if (part >= RUPPER && part <= RHAND) d->hand[0] = true;
-    else { d->hand[0] = true; if ((part == HIPS || part == CHEST) && Rnd() < 0.5f) d->hand[1] = true; }
-    // the steps: as far as there is room and floor
-    d->steps = false; d->far_ = 0; d->way = Unit(Vec3(d->pushed.GetX(), 0, d->pushed.GetZ()), -d->front); d->way.SetY(0); d->way = Unit(d->way, -d->front);
-    d->foot[0] = fl; d->foot[1] = fr;
-    d->first = fl.Dot(d->way) < fr.Dot(d->way) ? 0 : 1;
-    if (stands) {
-        float far_ = Min(9 + 11 * Rnd(), 20 * d->react), k; Vec3 h = d->org[HIPS];
-        if (Ray(h, h + d->way * (far_ + 11), &k)) far_ = k * (far_ + 11) - 11;
-        for (int s = 0; s < 2 && far_ > 0; s++) {
-            float have, will; Vec3 a = d->foot[s] + Vec3(0, 14, 0), b = a + d->way * far_;
-            bool g0 = Ray(a, a - Vec3(0, 40, 0), &have), g1 = Ray(b, b - Vec3(0, 40, 0), &will);
-            d->footY[s] = (have - will) * 40;
-            if (!g0 || !g1 || fabsf(d->footY[s]) > 9) far_ = 0;
-        }
-        if (far_ > 5) { d->steps = true; d->far_ = far_; }
+    if (d->kind == ARM) d->hand[part < RUPPER] = true;
+    else if (d->kind == LEG) { if (part == LTHIGH || part == RTHIGH) d->hand[part == RTHIGH] = true; }        // lower down is out of reach
+    else if (d->kind == GUT) d->hand[0] = d->hand[1] = true;
+    else { d->hand[o.Dot(d->cl) < 0 ? 0 : 1] = true; if (Rnd() < 0.4f) d->hand[0] = d->hand[1] = true; }
+    d->way = Unit(Vec3(d->pushed.GetX(), 0, d->pushed.GetZ()), Unit(Vec3(-d->front.GetX(), 0, -d->front.GetZ()), Vec3::sAxisX()));
+    d->foot[0] = d->from[0] = d->to[0] = fl; d->foot[1] = d->from[1] = d->to[1] = fr; d->turned[0] = d->turned[1] = 0;
+    d->floor_ = (fl.GetY() + fr.GetY()) * 0.5f; d->stand = d->org[HIPS].GetY() - d->floor_;
+    // the shot shoves the whole of them: what the legs then have to catch
+    if (d->stands) { float v = (d->kind == LEG ? 0.7f : 1.2f) + 0.8f * Rnd(); for (int i = 0; i < LTHIGH; i++) BI().AddLinearVelocity(d->id[i], d->way * (v * Min(g_push, 1.5f))); }
+    if (g_rig) Log("ragdoll: %s hit in part %d, kind %d, stays up %.2f s, writhes %.1f, hands %d%d", d->name, part, d->kind, d->react, d->writhe, d->hand[0], d->hand[1]);
+}
+static Vec3 Flat(Vec3Arg v) { return Vec3(v.GetX(), 0, v.GetZ()); }
+static float Heading(const Doll* d) {           // how far the hips have turned round since the start
+    Vec3 a = Flat(d->front), b = Flat(BI().GetRotation(d->id[HIPS]) * d->front); return atan2f(b.GetX() * a.GetZ() - b.GetZ() * a.GetX(), a.Dot(b));
+}
+// Keeping their feet. Where the weight is heading (its place, and its speed times the time a body of that height
+// takes to topple) must stay over the feet; when it does not, a foot goes there. They are down when no step helps.
+static void Balance(Doll* d, float up_, float dt, Vec3* com, Vec3* vel) {
+    Vec3 c = Vec3::sZero(), v = Vec3::sZero(); float m = 0;
+    for (int i = 0; i < PARTS; i++) { c += Vec3(BI().GetCenterOfMassPosition(d->id[i])) * kMass[i]; v += BI().GetLinearVelocity(d->id[i]) * kMass[i]; m += kMass[i]; }
+    c = c / m / kM; v = v / m; *com = c; *vel = v;
+    float turn = Heading(d); Vec3 left = Quat::sRotation(Vec3::sAxisY(), turn) * Unit(Flat(d->cl), d->cl);
+    Vec3 cp = Flat(c + v / kM * sqrtf(Max(c.GetY() - d->floor_, 12) * kM / 9.81f));
+    if (d->swing >= 0) {                        // a foot on its way
+        int s = d->swing; float k = (up_ - d->swingAt) / d->swingFor;
+        d->foot[s] = d->from[s] + (d->to[s] - d->from[s]) * Ease(k) + Vec3(0, 4.0f * sinf(Clamp(k, 0.0f, 1.0f) * kPi), 0);
+        if (k >= 1) { d->foot[s] = d->to[s]; d->swing = -1; d->swingAt = up_; d->floor_ = (d->foot[0].GetY() + d->foot[1].GetY()) * 0.5f; }
     }
-    if (g_rig) Log("ragdoll: %s hit in part %d, stays up %.2f s, steps %.0f, hands %d%d", d->name, part, d->react, d->far_, d->hand[0], d->hand[1]);
+    Vec3 a = Flat(d->to[0]), b = Flat(d->to[1]), ab = b - a; float f = Clamp((cp - a).Dot(ab) / Max(ab.LengthSq(), 1), 0.0f, 1.0f);
+    Vec3 out = cp - (a + ab * f); d->off = out.Length(); d->offDir = Unit(out, d->way);
+    if (d->swing >= 0) return;
+    Vec3 mid = Flat(c) - (a + b) * 0.5f; float apart = ab.Length();
+    bool hop = d->bad >= 0 && up_ - d->swingAt > 0.28f && up_ > 0.3f;       // no weight on a shot leg for long
+    if (d->off < 3.5f && mid.Length() < 11 && apart < 26 && !hop) return;
+    if (up_ - d->swingAt < 0.04f) return;
+    Vec3 dir = d->off > 1 ? d->offDir : Unit(mid, d->way); float side = dir.Dot(left);
+    int s = fabsf(side) > 0.75f ? (side > 0 ? 0 : 1) : a.Dot(dir) < b.Dot(dir) ? 0 : 1;
+    if (hop && d->off < 8) s = d->steps & 1 ? d->bad : 1 - d->bad;
+    Vec3 to = cp + dir * Min(d->off * 0.35f, 5) + left * (s ? -4.6f : 4.6f) + Vec3(Wave(d->seed, up_ * 3), 0, Wave(d->seed + 9, up_ * 3)) * 2.0f;
+    Vec3 st = to - Flat(d->foot[s]); float far_ = Min(st.Length(), 25); st = Unit(st, dir);
+    float k; Vec3 o = d->foot[s] + Vec3(0, 14, 0); if (Ray(o, o + st * (far_ + 7), &k)) far_ = Max(0, k * (far_ + 7) - 7);
+    Vec3 p = o + st * far_; if (!Ray(p, p - Vec3(0, 40, 0), &k) || fabsf(k * 40 - 14) > 12) { far_ = 0; p = o; k = 14 / 40.0f; }
+    // (the ankle stays as high over the floor as it was)
+    float k0; if (!Ray(o, o - Vec3(0, 40, 0), &k0)) k0 = k;
+    d->from[s] = d->foot[s]; d->to[s] = Vec3(p.GetX(), d->foot[s].GetY() + (k0 - k) * 40, p.GetZ()); d->turned[s] = turn;
+    d->swing = s; d->swingAt = up_; d->swingFor = s == d->bad ? 0.34f : Clamp(0.32f - d->off * 0.006f, 0.2f, 0.3f); d->steps++;
 }
 // Turns an upper arm or thigh so that wrist or ankle comes to `to`, the elbow or knee pointing to `pole`
 static void Reach(const Doll* d, int U, Vec3Arg root, Vec3Arg to, Vec3Arg pole, Quat* q, float* ang) {
@@ -559,25 +592,51 @@ static void Lead(const Doll* d, int i, Vec3Arg to, QuatArg turn, float g, float 
     BI().SetLinearAndAngularVelocity(d->id[i], v + acc * (g * dt), om + aa * (g * dt));
 }
 
-static void TakeShots(Doll* d) {
+static void Struck(Doll* d, int best, Vec3Arg at, Vec3Arg dir) {
+    if (g_push <= 0) return;
+    Vec3 flat = Flat(dir); d->pushed = Unit(d->pushed + flat, flat);
+    float k = d->hits++ < 6 ? 1.0f : 0.35f;      // (a blast of shot is many small ones)
+    float mass = kMass[best]; float j = 26 * g_push * k; if (j > mass * 5) j = mass * 5;
+    BI().AddImpulse(d->id[best], dir * j, RVec3(at * kM));
+    if (best != CHEST && best != HIPS) BI().AddImpulse(d->id[CHEST], dir * (j * 0.4f));
+    d->asleep = false; BI().ActivateBody(d->id[best]);
+    float up_ = float(Now() - d->start);
+    if (!d->chosen) React(d, best, at);
+    else if (up_ > 0.2f && up_ < d->react) {      // hit again: knocked further, and not for long now
+        if (best == HEAD || d->hits > 14) d->react = up_;
+        else { d->react = Min(d->react, up_ + 0.6f); Vec3 v = Unit(flat, dir) * 0.45f; for (int i = 0; i < LTHIGH; i++) BI().AddLinearVelocity(d->id[i], v); }
+    }
+    if (g_rig) Log("ragdoll: %s hit in part %d", d->name, best);
+}
+static void TakeShots(Doll* d) {                // the ones that killed them; after that, Rounds
     for (auto& s : g_shots) {
-        if (!Mine(s, d) || s.used || Now() - s.t > 1.0) continue;
-        s.used = true; if (g_push <= 0) continue;
+        if (!Mine(s, d) || s.used || Now() - s.t > 1.0 || s.t > d->start + 0.05) continue;
+        s.used = true;
         int best = CHEST; float bd = 1e9f;
         for (int i = 0; i < PARTS; i++) {       // the part closest to the line
             float dist = BI().GetTransformedShape(d->id[i]).GetWorldSpaceBounds().GetSqDistanceTo(s.at * kM) + (Vec3(BI().GetCenterOfMassPosition(d->id[i])) - s.at * kM).LengthSq() * 0.2f;
             if (dist < bd) { bd = dist; best = i; }
         }
-        Vec3 flat = s.dir; flat.SetY(0); d->pushed = Unit(d->pushed + flat, flat);
-        float k = d->hits++ < 6 ? 1.0f : 0.35f;  // (a blast of shot is many small ones)
-        float mass = kMass[best]; float j = 26 * g_push * k; if (j > mass * 5) j = mass * 5;
-        BI().AddImpulse(d->id[best], s.dir * j, RVec3(s.at * kM));
-        if (best != CHEST && best != HIPS) BI().AddImpulse(d->id[CHEST], s.dir * (j * 0.4f));
-        d->asleep = false; BI().ActivateBody(d->id[best]);
-        if (!d->chosen) React(d, best, s.at);
-        else if (Now() - d->start > 0.3 && Now() - d->start < d->react) d->react = Min(d->react, float(Now() - d->start) + 0.12f);      // hit again: that is the end of it
-        if (g_rig) Log("ragdoll: %s hit in part %d", d->name, best);
+        Struck(d, best, s.at, s.dir);
     }
+}
+// Every round fired. The game looks for a body where its own animation has it; here it is tried against the one you see.
+struct Round { double t; Vec3 a, b; };
+static Round g_rounds[64]; static int g_nRounds;
+static void Rounds() {
+    struct F : ObjectLayerFilter { bool ShouldCollide(ObjectLayer l) const override { return l == L::BODY; } } f;
+    for (int n = 0; n < g_nRounds; n++) {
+        const Round& r = g_rounds[n]; bool twice = false;      // (alone, host and client both work it out)
+        for (int m = 0; m < n; m++) if ((g_rounds[m].a - r.a).LengthSq() < 1 && (g_rounds[m].b - r.b).LengthSq() < 4) twice = true;
+        if (twice) continue;
+        RayCastResult h; if (!g_sys->GetNarrowPhaseQueryNoLock().CastRay(RRayCast(RVec3(r.a * kM), (r.b - r.a) * kM), h, {}, f)) continue;
+        for (auto* d : g_dolls) if (d->state == 1 && r.t > d->start + 0.05) for (int i = 0; i < PARTS; i++) if (d->id[i] == h.mBodyID) {
+            Vec3 at = r.a + (r.b - r.a) * h.mFraction, dir = Unit(r.b - r.a, Vec3::sAxisX());
+            Struck(d, i, at, dir);
+            float p[3] = {at.GetX(), at.GetY(), at.GetZ()}, o[3] = {-dir.GetX(), -dir.GetY(), -dir.GetZ()}; gore::Spurt(p, o);
+        }
+    }
+    g_nRounds = 0;
 }
 
 static void Muscles(Doll* d, float dt) {
@@ -585,7 +644,8 @@ static void Muscles(Doll* d, float dt) {
     float k = stays ? 1 : g_time > 0 ? 1 - t / g_time : 0;
     if (k > 0) k = k * k * (3 - 2 * k);
     const float idle = 0.012f;                  // a body is never quite without resistance
-    if (k <= 0) {
+    const bool spent = reacted ? t > 1.1f + d->writhe : k <= 0;
+    if (spent) {
         if (d->slack) return;
         d->slack = true;
         for (int i = 1; i < PARTS; i++) {
@@ -597,55 +657,113 @@ static void Muscles(Doll* d, float dt) {
     Quat want[PARTS];
     for (int i = 0; i < PARTS; i++) want[i] = Since(d->w0[d->bi[kLead[i]]], d->anim[d->bi[kLead[i]]]);
     float un = Clamp((t - 0.45f) / 0.4f, 0.0f, 1.0f);            // going down the legs loosen out instead of staying folded
-    // staying up: what the parts should do instead of the game's animation, fading into it as they fall
-    const float own = !reacted ? 0 : stays ? 1 : 1 - Ease(t / 0.5f); Quat mine[PARTS]; float bends[PARTS] = {}; Vec3 hipsTo = d->org[HIPS], chestTo = d->org[CHEST]; Quat lean_ = Quat::sIdentity(); float hold[2] = {};
+    // hit: what the parts do instead of the game's animation, for as long as there is life in them
+    float tone = 1, life = 0; Quat mine[PARTS]; float bends[PARTS] = {}, hold[2] = {}; Vec3 com, vel;
+    const Vec3 bowAxis = d->cu.Cross(d->cf);    // turning about it bows forward
     if (reacted) {
         for (auto& q : mine) q = Quat::sIdentity();
-        float s = Min(up_ / Max(d->react, 0.01f), 1.0f), bow = Ease(up_ / 0.45f);
-        Vec3 side = d->cu.Cross(d->cf);         // turning about it bows forward
-        lean_ = Quat::sRotation(Unit(side, d->cl), d->hunch * bow); mine[CHEST] = lean_; mine[HEAD] = Quat::sRotation(Unit(side, d->cl), 20 * kDeg * bow);
-        hipsTo += d->way * (d->far_ * Ease(s * 1.1f)) - Vec3(0, d->sink * Ease(s), 0) - d->front * (3.0f * bow);
-        if (d->steps) hipsTo += Vec3(0, (d->footY[0] + d->footY[1]) * 0.5f * Ease(s), 0);
-        Vec3 waist = Bp(d, d->w0, B_SPINE1); chestTo = hipsTo + (waist - d->org[HIPS]) + lean_ * (d->org[CHEST] - waist);
         Quat hq = BI().GetRotation(d->id[HIPS]), cq = BI().GetRotation(d->id[CHEST]);
-        for (int i = 0; i < 2; i++) {
-            int T = i ? RTHIGH : LTHIGH, bt = kLead[T]; Vec3 f = d->foot[i];
-            if (d->steps) {                     // one foot, then the other
-                float from = i == d->first ? 0.06f : 0.5f, m = Clamp((s - from) / 0.44f, 0.0f, 1.0f);
-                f += d->way * (d->far_ * Ease(m)) + Vec3(0, d->footY[i] * Ease(m) + 3.5f * sinf(m * kPi), 0);
+        Vec3 hips = Vec3(BI().GetPosition(d->id[HIPS])) / kM, chest = Vec3(BI().GetPosition(d->id[CHEST])) / kM;
+        if (stays && d->stands) {
+            Balance(d, up_, dt, &com, &vel);
+            float over = acosf(Clamp((cq * d->cu).Dot(d->cu), -1.0f, 1.0f)) / kDeg;
+            if (up_ > 0.35f && (d->off > 24 || over > 95 || hips.GetY() - d->floor_ < d->stand * 0.55f)) { d->react = up_; if (g_rig) Log("ragdoll: %s cannot stay up (off %.0f, over %.0f) after %.2f s, %d steps", d->name, d->off, over, up_, d->steps); }
+        }
+        float s = Min(up_ / Max(d->react, 0.01f), 1.0f), wob = Wave(d->seed, up_), wob2 = Wave(d->seed + 17, up_);
+        bool down = !stays && (t > 0.9f || chest.GetY() - d->floor_ < 16);
+        life = stays ? 1 : 1 - Clamp((t - 0.5f) / d->writhe, 0.0f, 1.0f);
+        d->flail += ((stays ? Clamp((d->off - 3) / 10, 0.0f, 1.0f) : t < 0.7f ? 1.0f : 0.0f) - d->flail) * Min(dt * 9, 1);
+        // the back and head
+        float bow, lean = 0, twist = 6 * wob2, nod = 16;
+        if (!down) {
+            bow = d->hunch * Ease(up_ / 0.4f) + 5 * wob;
+            if (d->kind == TORSO) bow += -34 * Ease(up_ / 0.12f) * (1 - Ease((up_ - 0.25f) / 0.45f));        // knocked back, then curling over it
+            if (d->kind == LEG) lean = d->bad ? 11 : -11;
+            if (d->kind == ARM) twist += (d->wound < RUPPER ? -14 : 14) * Ease(up_ / 0.3f);
+        } else {                                // on the floor: curled up, a gasp now and then that arches the back, weaker and weaker
+            float rate = 0.55f + 0.6f * life; d->gasp += dt * rate; float g = powf(Max(0, sinf(d->gasp * 2 * kPi + d->seed)), 3) * (0.35f + 0.65f * life);
+            bow = 34 - 62 * g + 9 * wob; nod = 26 - 60 * g; twist = 26 * Wave(d->seed + 5, up_ * 0.5f) * life;
+            for (int i = 0; i < 2; i++) {
+                float w1 = Wave(d->seed + i * 11, up_ * 0.55f), pull = 40 + 48 * w1 * life + 20 * g; if (i == d->bad) pull = 14 + 10 * w1;
+                int T = i ? RTHIGH : LTHIGH; mine[T] = d->loose[T] * About(bowAxis, -pull); bends[T + 1] = (pull * 1.55f + 12) * kDeg - d->bent[T + 1];
             }
-            if (!d->stands) continue;           // on their knees or sitting: as they were
-            Vec3 h0 = Bp(d, d->w0, bt), line = Unit(d->foot[i] - h0, -d->cu), knee = Bp(d, d->w0, bt + 1) - h0; knee -= line * knee.Dot(line);      // the knee keeps pointing where it did
-            Quat q; float an; Reach(d, T, PartAt(d, HIPS, h0), f, knee + d->front * 0.7f, &q, &an);
-            mine[T] = hq.Conjugated() * q; bends[T + 1] = an - d->bent[T + 1]; mine[T + 2] = (q * Quat::sRotation(d->hinge[T + 1], bends[T + 1])).Conjugated();
-            if (!stays) bends[T + 1] += 60 * kDeg * Min(t / 0.2f, 1.0f);     // the knees go
         }
-        float grab = Ease((up_ - 0.08f) / 0.3f);
-        for (int i = 0; i < 2; i++) if (d->hand[i]) {
-            int A = i ? RUPPER : LUPPER, ba = kLead[A]; Vec3 out = i ? -d->cl : d->cl;
-            Vec3 at = PartAt(d, d->wound, d->org[d->wound] + d->at), root = PartAt(d, CHEST, Bp(d, d->w0, ba));
-            if (d->hand[1 - i]) at += cq * (out * 1.8f + d->cu * (i ? 1.5f : -1.5f));
-            Vec3 pole = cq * (out * 0.8f - d->cu * 0.9f - d->cf * 0.25f);
-            Vec3 wrist = at - Unit(at - root, d->cf) * 3.5f;         // the palm comes to lie on it, not the wrist
-            Quat q; float an; Reach(d, A, root, wrist, pole, &q, &an);
-            mine[A] = cq.Conjugated() * q; bends[A + 1] = an - d->bent[A + 1];
-            hold[i] = grab * (stays ? 1 : 1 - Ease((t - 0.5f) / 0.7f));
+        Quat lean_ = About(d->cf, lean) * About(d->cu, twist) * About(bowAxis, bow); mine[CHEST] = lean_; mine[HEAD] = About(d->cu, 10 * wob) * About(bowAxis, nod);
+        // the hand under them: their height, and a weight that wants back over the feet
+        if (stays) {
+            float turn = d->stands ? Heading(d) : 0; Quat face = Quat::sRotation(Vec3::sAxisY(), turn);
+            float weak = Ease((s - 0.55f) / 0.45f), sag = d->sink + 4.5f * weak + (d->swing >= 0 ? 1.2f : 0) + (d->bad >= 0 && d->swing == 1 - d->bad ? 4.5f : 0);
+            Vec3 ah;
+            if (d->stands) {
+                Vec3 mid = Flat(d->to[0] + d->to[1]) * 0.5f, gone = Flat(hips - d->org[HIPS]);
+                ah = Flat(mid - com) * (kM * 9) - Flat(vel) * 1.7f;
+                float l = ah.Length(); if (l > 5) ah *= 5 / l;
+                if (g_rig && s > 0.97f && !d->told) { d->told = true; Log("ragdoll: %s stumbled %.0f, %d steps in %.1f s", d->name, gone.Length(), d->steps, up_); }
+                Vec3 roam = Quat::sRotation(Vec3::sAxisY(), 0.9f * wob) * d->way;       // still reeling, until the legs are used to it
+                ah += roam * ((1.7f + 1.4f * weak + 0.9f * wob2) * Clamp(1.4f - gone.Length() / 36, 0.0f, 1.0f));
+                ah *= 1.7f;                     // (the legs come along as well)
+            } else ah = Flat(d->org[HIPS] - hips) * (kM * 40) - Flat(BI().GetLinearVelocity(d->id[HIPS])) * 6;
+            float want_ = d->floor_ + d->stand - sag, vy = BI().GetLinearVelocity(d->id[HIPS]).GetY();
+            float ay = Clamp((want_ - hips.GetY()) * kM * 170 - vy * 17 + 9.81f * 1.35f, 0.0f, 34.0f);
+            auto right = [&](int i, QuatArg to, float k_, float c_) {        // turns a part upright again
+                Quat dq = to * BI().GetRotation(d->id[i]).Conjugated(); if (dq.GetW() < 0) dq = -dq; Vec3 ax; float an; dq.GetAxisAngle(ax, an);
+                Vec3 aa = ax * (an * k_) - BI().GetAngularVelocity(d->id[i]) * c_; float l = aa.Length(); if (l > 170) aa *= 170 / l; return aa * dt; };
+            float firm = up_ < 0.25f ? 0.45f : 1.0f;     // the shot has them for a moment
+            BI().AddLinearAndAngularVelocity(d->id[HIPS], (ah + Vec3(0, ay, 0)) * dt, right(HIPS, face * About(bowAxis, bow * 0.25f), 130, 15));
+            BI().AddLinearAndAngularVelocity(d->id[CHEST], (ah + Vec3(0, 9.81f * 1.5f, 0)) * dt, right(CHEST, face * lean_, 190 * firm, 17));
+            BI().AddLinearVelocity(d->id[HEAD], ah * dt);
+            if (d->stands) for (int i = 0; i < 2; i++) {
+                int T = i ? RTHIGH : LTHIGH, bt = kLead[T]; Vec3 h0 = Bp(d, d->w0, bt), line = Unit(d->from[i] * 0 + Bp(d, d->w0, bt + 2) - h0, -d->cu), knee = Bp(d, d->w0, bt + 1) - h0; knee -= line * knee.Dot(line);
+                Quat stood = Quat::sRotation(Vec3::sAxisY(), d->turned[i]);
+                Quat q; float an; Reach(d, T, PartAt(d, HIPS, h0), d->foot[i], face * (knee + d->front * 1.2f), &q, &an);
+                mine[T] = hq.Conjugated() * q; bends[T + 1] = an - d->bent[T + 1]; mine[T + 2] = (q * Quat::sRotation(d->hinge[T + 1], bends[T + 1])).Conjugated() * stood;
+                // a planted foot stays, a stepping one gets there
+                Vec3 ankle = PartAt(d, T + 2, Bp(d, d->w0, bt + 2)), fv = BI().GetLinearVelocity(d->id[T + 2]);
+                Vec3 fa = (d->foot[i] - ankle) * (kM * 420) - fv * 30; float l = fa.Length(); if (l > 60) fa *= 60 / l; BI().AddLinearVelocity(d->id[T + 2], fa * dt);
+            }
+        } else if (!down) {                     // the legs give
+            float g = Ease(t / 0.25f);
+            for (int T : {LTHIGH, RTHIGH}) { mine[T] = Quat::sIdentity().SLERP(About(bowAxis, -28), g); bends[T + 1] = 75 * kDeg * g - d->bent[T + 1] * g; }
         }
+        // the arms: on the wound; the other out for balance, thrown up as they go, then down first to break the fall
+        float grab = Ease((up_ - 0.06f) / 0.28f); Vec3 cu = cq * d->cu, cf = cq * d->cf, tip = stays ? d->offDir : Unit(Flat(cu), d->offDir);
+        for (int i = 0; i < 2; i++) {
+            int A = i ? RUPPER : LUPPER, ba = kLead[A]; Vec3 out = cq * (i ? -d->cl : d->cl), root = PartAt(d, CHEST, Bp(d, d->w0, ba)); Quat q; float an; Vec3 wrist, pole;
+            bool hurt = d->kind == ARM && i == (d->wound >= RUPPER), holds = d->hand[i];
+            if (holds && d->hand[1 - i] && (d->flail > 0.65f && i == 1)) holds = false;        // one lets go to save them
+            if (hurt) { hold[i] = 0; continue; }
+            if (holds) {
+                Vec3 at = PartAt(d, d->wound, d->org[d->wound] + d->at); if (d->hand[1 - i]) at += out * 1.6f + cu * (i ? 1.5f : -1.5f);
+                pole = out * 0.8f - cu * 0.9f - cf * 0.25f; wrist = at - Unit(at - root, cf) * 3.5f; hold[i] = grab;
+            } else if (!stays && !down) {       // the floor is coming
+                wrist = root + tip * 13 - Vec3(0, 15, 0) + out * 3; pole = out + Vec3(0, 0.5f, 0); hold[i] = 1;
+            } else if (stays) {
+                float high = -tip.Dot(out) * d->flail, w1 = Wave(d->seed + 23 * i, up_ * 1.7f), w2 = Wave(d->seed + 31 * i + 3, up_ * 1.7f);
+                wrist = root + out * (9 + 8 * d->flail + 4 * w1) + Vec3(0, -15 + 15 * d->flail + 9 * high + (3 + 7 * d->flail) * w2, 0) - tip * (7 * d->flail) + cf * (5 + 4 * w1);
+                pole = out * 0.5f - Vec3(0, 1, 0) - cf * 0.4f; hold[i] = grab * 0.9f;
+            } else {                            // clawing at the floor
+                wrist = root + out * (8 + 6 * wob) + cf * (8 + 6 * wob2) - cu * (4 + 8 * wob); pole = out - cu; hold[i] = 0.7f * life;
+            }
+            Reach(d, A, root, wrist, pole, &q, &an); mine[A] = cq.Conjugated() * q; bends[A + 1] = an - d->bent[A + 1];
+        }
+        tone = stays ? 1 : down ? 0.08f + 0.85f * life : 0.5f; if (!stays) k = life;
     }
-    auto ours = [&](int i) { if (i >= LUPPER && i <= RHAND) { int h = i >= RUPPER; return d->hand[h] && reacted ? hold[h] : own; } return own; };
+    auto ours = [&](int i) { return reacted ? 1.0f : 0.0f; };
+    auto pull = [&](int i) { float f = tone; if (!reacted) return 1.0f; if (i >= LUPPER && i <= RHAND) { int h = i >= RUPPER; f = !stays && t < 0.8f ? 0.8f : tone; f *= 0.12f + 0.88f * hold[h]; }
+        else if (i >= LTHIGH) { bool b = d->bad == (i >= RTHIGH); if (!stays && t < 0.6f) f = 0.25f; if (b) f *= 0.45f; } return f; };
     for (int i = 1; i < PARTS; i++) {
         Quat rel = want[kParent[i]].Conjugated() * want[i]; float tq = kTorque[i] * g_tone * (idle + k); const float my = ours(i);
-        if (stays && i >= LUPPER && i <= RHAND && !d->hand[i >= RUPPER]) tq *= 1 - 0.85f * Ease(up_ / 0.25f);       // the other arm drops
+        if (reacted) tq = kTorque[i] * g_tone * (idle + pull(i));
         if (d->joint[i]->GetSubType() == EConstraintSubType::Hinge) {
             auto* c = (HingeConstraint*)d->joint[i].GetPtr();
             float a = 2 * atan2f(rel.GetXYZ().Dot(d->hinge[i]), rel.GetW()); if (a > kPi) a -= 2 * kPi; if (a < -kPi) a += 2 * kPi;
-            if (i == LCALF || i == RCALF) { a += ((i == LCALF ? 22 : 40) * kDeg - d->bent[i] - a) * un; tq *= 1 - 0.55f * un; }
-            if (my > 0) { a += (bends[i] - a) * my; if (i == LCALF || i == RCALF) tq *= stays ? (d->wound >= (i == LCALF ? LTHIGH : RTHIGH) && d->wound <= i + 1 ? 0.35f : 1.0f) : 1 - 0.75f * my; }
+            if (!reacted && (i == LCALF || i == RCALF)) { a += ((i == LCALF ? 22 : 40) * kDeg - d->bent[i] - a) * un; tq *= 1 - 0.55f * un; }
+            if (my > 0) { a = bends[i]; }
             c->GetMotorSettings().SetTorqueLimit(tq); c->SetTargetAngle(Clamp(a, c->GetLimitsMin(), c->GetLimitsMax())); c->SetMotorState(EMotorState::Position);
         } else {
             auto* c = (SwingTwistConstraint*)d->joint[i].GetPtr();
-            if (i == LTHIGH || i == RTHIGH) { rel = rel.SLERP(d->loose[i], un).Normalized(); tq *= 1 - 0.5f * un; }
-            if (my > 0) { rel = rel.SLERP(mine[i], my).Normalized(); if (i >= LTHIGH && !stays) tq *= 1 - 0.75f * my; }
+            if (!reacted && (i == LTHIGH || i == RTHIGH)) { rel = rel.SLERP(d->loose[i], un).Normalized(); tq *= 1 - 0.5f * un; }
+            if (my > 0) { rel = mine[i].Normalized(); }
             c->GetSwingMotorSettings().SetTorqueLimit(tq); c->GetTwistMotorSettings().SetTorqueLimit(tq * 0.6f);
             c->SetSwingMotorState(EMotorState::Position); c->SetTwistMotorState(EMotorState::Position); c->SetTargetOrientationBS(rel);
         }
@@ -659,12 +777,15 @@ static void Muscles(Doll* d, float dt) {
         Vec3 dv = way * (g_topple * tip * dt * Clamp(height * 1.6f, 0.0f, 1.0f));
         BI().AddLinearVelocity(d->id[CHEST], dv); BI().AddLinearVelocity(d->id[HEAD], dv); BI().AddLinearVelocity(d->id[LUPPER], dv); BI().AddLinearVelocity(d->id[RUPPER], dv);
     }
-    // the guiding hand: hips and chest are led along the animation's path at first, or kept up while they stagger
-    if (reacted) {
-        float g = stays ? 1 : 1 - t / 0.12f; if (g <= 0) return;
-        Lead(d, HIPS, hipsTo, Quat::sIdentity(), g, dt, 2, 1.3f); Lead(d, CHEST, chestTo, lean_, g, dt, up_ < 0.2f ? 0.6f : 1.5f, 1.3f);
-        return;
+    if (reacted && t > 0.8f && t < 0.5f + d->writhe + 0.6f) {        // propped up on knees and hands is not lying down
+        Vec3 hips(BI().GetCenterOfMassPosition(d->id[HIPS])), chest(BI().GetCenterOfMassPosition(d->id[CHEST]));
+        if (Max(hips.GetY(), chest.GetY()) / kM - d->floor_ > 11) {
+            Vec3 over = Flat(BI().GetRotation(d->id[HIPS]) * d->cl) * (d->seed > 20 ? 1.0f : -1.0f); over = Unit(over, d->way) * (4 * dt);
+            BI().AddLinearVelocity(d->id[CHEST], over);
+            BI().AddLinearAndAngularVelocity(d->id[HIPS], over, Vec3::sAxisY().Cross(over).NormalizedOr(Vec3::sAxisX()) * (22 * dt)); }
     }
+    // the guiding hand: hips and chest are led along the animation's path at first, or kept up while they stagger
+    if (reacted) return;
     float g = g_guide > 0 ? 1 - t / g_guide : 0; if (g <= 0) return;
     const int led[2] = {HIPS, CHEST};
     for (int i : led) { int b = d->bi[kLead[i]]; Lead(d, i, J(d->anim[b].r[3]) + want[i] * (d->org[i] - J(d->w0[b].r[3])), want[i], g, dt, 1, 0.8f); }
@@ -759,9 +880,10 @@ void Frame() {
     }
     bool any = false;
     for (auto* d : g_dolls) if (d->state != 2) any = true;
-    if (!any) { if (++turn % 8 == 0) MoveThings(dt, 1); return; }
+    if (!any) { g_nRounds = 0; if (++turn % 8 == 0) MoveThings(dt, 1); return; }
     if (dt > 0.05f) dt = 0.05f;
     MoveThings(dt);
+    Rounds();
     int awake = 0;
     for (auto* d : g_dolls) {
         if (d->state == 2) continue;
@@ -775,6 +897,7 @@ void Frame() {
         } else if (!d->slack || g_log) ReadPose(d);
         TakeShots(d);
         if (!d->chosen && g_all && g_force >= 0) React(d, (int)(Rnd() * PARTS) % PARTS, d->org[CHEST] + d->front * 4);
+        if (d->react > 0 && !d->slack) for (auto& i : d->id) BI().ActivateBody(i);        // still alive in there
         bool act = false; for (auto& i : d->id) if (BI().IsActive(i)) act = true;
         d->asleep = !act; if (!act) continue;
         awake++;
@@ -785,7 +908,7 @@ void Frame() {
             if (r[4] >= 1e8f) { Log("ragdoll: %s fell out of the level - left to the game", d->name); Drop(d); d->state = 2; continue; }
         }
         Muscles(d, dt);
-        if (now - d->start > 6) for (auto& i : d->id) {               // an unlucky pose must not tremble for ever
+        if (now - d->start > 6 + (d->react > 0 ? d->react + d->writhe : 0)) for (auto& i : d->id) {               // an unlucky pose must not tremble for ever
             float k = 1 - dt * 2; BI().SetLinearAndAngularVelocity(i, BI().GetLinearVelocity(i) * k, BI().GetAngularVelocity(i) * k);
         }
     }
@@ -830,6 +953,14 @@ static int __fastcall Hit(float* b, void* edx, uint8_t* ch, int flag, float x, f
     return g_hit(b, edx, ch, flag, x, y, z);
 }
 
+typedef void(__fastcall* FlyFn)(float* bullet);
+static FlyFn g_fly;
+static void __fastcall Fly(float* b) {
+    if (Readable(b, 24) && g_nRounds < 64) { Round& r = g_rounds[g_nRounds]; r.t = Now(); r.a = Vec3(b[0], b[1], b[2]); r.b = Vec3(b[3], b[4], b[5]);
+        float l = (r.b - r.a).Length(); if (l > 0.01f && l < 1e6f) g_nRounds++; }
+    g_fly(b);
+}
+
 void Init() {
     g_on = IniInt("Ragdoll", "Deaths", 0);
     if (!g_on) { Log("ragdolls: off"); return; }                        // (the game is left exactly as it was)
@@ -844,6 +975,7 @@ void Init() {
     g_skin = (SkinFn)menu::Detour(0x5744c0, "\x83\xec\x34\x56\x8b\x74\x24\x3c", 8, (void*)Skin);
     char head[7]; memcpy(head, (void*)0x61cbb0, 7);
     g_hit = (HitFn)menu::Detour(0x61cbb0, head, 7, (void*)Hit);
+    if (Readable((void*)0x61c190, 7) && !memcmp((void*)0x61c190, "\x6a\xff\x68", 3)) { memcpy(head, (void*)0x61c190, 7); g_fly = (FlyFn)menu::Detour(0x61c190, head, 7, (void*)Fly); }
     if (!g_skin || !g_hit) { Log("ragdolls: could not be put in"); g_on = 0; return; }
     for (uintptr_t c : calls) { int rel = (int)((uintptr_t)Pose - (c + 5)); WriteCode(c + 1, &rel, 4); }
     Log("ragdolls: on (stagger %.2f, muscles %.2f s, push %.2f)", g_react, g_time, g_push);

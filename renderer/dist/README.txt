@@ -1,3 +1,14 @@
+SWAT 3 Direct3D 11 renderer 0.30.0
+==================================
+Ragdolls (trial): the moment before the fall is made anew.
+  - People really try to keep their balance: shoved by the shot, they step after their own weight until no
+    step can catch them. They trip over things, bump into walls and stumble off ledges.
+  - Different for each wound: doubled over a shot in the belly, knocked back by one in the chest, hobbling
+    on a shot leg, holding a shot arm. The free arm flails, then reaches out to break the fall.
+  - On the floor they curl up and writhe, weaker and weaker, before they go limp.
+  - Shots at somebody who stumbles or lies there hit the body you see, not where the game thinks it is.
+  - Stagger under [Ragdoll] still sets how long it all lasts (100 = as made, 0 = straight down).
+
 SWAT 3 Direct3D 11 renderer 0.29.0
 ==================================
 Ragdolls (trial): people react for a moment before they fall.

@@ -96,6 +96,7 @@ void Tune(const char* s);                // test rig
 // ---- bullet wounds and blood (gore.cpp) ----------------------------------------------------------
 namespace gore {
 void Init();
+void Spurt(const float* pos, const float* out);     // blood in the air, if the options want it
 void Frame(); void Tune(const char* s);  // test rig
 }
 
