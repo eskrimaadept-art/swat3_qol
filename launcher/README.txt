@@ -1,4 +1,4 @@
-SWAT 3 Launcher 2.5.0
+SWAT 3 Launcher 2.5.1
 ===================
 Graphics settings, gameplay options, controller settings and a mod manager in one window, with a
 Play button.

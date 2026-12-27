@@ -343,7 +343,24 @@ static void DrawPopup() {
 }
 
 // ---- per frame ----------------------------------------------------------------------------
+// The multiplayer chat box is a HUD element too; its "active" field is set while a line is being typed.
+static const uintptr_t kChatVtbl = 0x661114;
+static uint8_t* g_chat;
+static DWORD g_chatSeen;
+bool Typing() { return g_chat && GetTickCount() - g_chatSeen < 500 && Readable(g_chat, 0x28) && *(uintptr_t*)g_chat == kChatVtbl && *(int*)(g_chat + 0x24); }
+
+// The wheel: one step per notch. Fine-grained wheels and touchpads send parts of a notch.
+static int WheelSteps(int delta) {
+    static int acc; static DWORD last;
+    DWORD now = GetTickCount();
+    if (now - last > 400 || (acc > 0) != (delta > 0)) acc = 0;
+    last = now; acc += delta;
+    int n = acc / WHEEL_DELTA; acc -= n * WHEEL_DELTA;
+    return n;
+}
+
 void OnHudElement(void* e) {
+    if (e && Readable(e, 4) && *(uintptr_t*)e == kChatVtbl) { g_chat = (uint8_t*)e; g_chatSeen = GetTickCount(); }
     if (IsMenuElement(e)) { g_menu = (uint8_t*)e; g_seen = GetTickCount(); g_fresh = true; }
 }
 bool InGame() { return g_menu && GetTickCount() - g_seen < 500; }
@@ -432,6 +449,12 @@ bool OnMessage(HWND, UINT m, WPARAM wp, LPARAM lp) {
         if (t >= 0) { PickTeam(t); return true; }
     }
     if (k < 0 && (-k == g_qol.cycleKey || -k == g_qol.elementKey || -k == g_qol.redKey || -k == g_qol.blueKey)) return true;
+    // the wheel switches teams too, except in the open menu, where it moves through the orders
+    if (m == WM_MOUSEWHEEL && !g_open && g_qol.cycleKey == KEY_WHEEL) {
+        int n = WheelSteps((short)HIWORD(wp));       // towards you = next team, away = previous
+        if (n) PickTeam(((g_team - n) % 3 + 3) % 3);
+        return true;
+    }
     // the menu key
     if (g_qol.menuKey && (k == g_qol.menuKey || k == -g_qol.menuKey)) {
         if (k > 0 && !rep) MenuKey();

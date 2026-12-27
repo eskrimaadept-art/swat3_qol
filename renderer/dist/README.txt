@@ -1,3 +1,12 @@
+SWAT 3 Direct3D 11 renderer 0.32.0
+==================================
+New buttons for the command menu:
+  - Z opens it, and the scroll wheel switches team (Element / Red / Blue). In the open menu the wheel
+    moves through the orders, as before. The right mouse button is free for the game's own zoom.
+  - An existing swat3d11.ini keeps its own buttons: set ContextMenuKey=Z and TeamCycleKey=WHEEL under
+    [Controls], or pick them in the launcher (Gameplay, Command menu).
+  - The mod's keys do nothing while you type a chat line in multiplayer.
+
 SWAT 3 Direct3D 11 renderer 0.31.1
 ==================================
 Fixed, with the new M4 animations on:

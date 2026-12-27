@@ -8,7 +8,7 @@ void QolInstall();                       // once, when the game hands us its win
 
 // ---- settings ([Controls], [Nametags], [QuickRestrain]) -------------------------------------
 struct QolConfig {
-    int menuKey = 2, cycleKey = 5, elementKey = 0, redKey = 0, blueKey = 0;
+    int menuKey = 'Z', cycleKey = 0x100 /* KEY_WHEEL */, elementKey = 0, redKey = 0, blueKey = 0;
     int openAtTeam = 1, contextReports = 1, dynamicStack = 1, menuSize = 70;
     int tagsOn = 1, tagsMaxDist = 1500, tagsTextSize = 0;
     int qcOn = 1, qcReach = 80;
@@ -16,6 +16,7 @@ struct QolConfig {
 extern QolConfig g_qol;
 
 // ---- shared helpers ------------------------------------------------------------------------
+const int KEY_WHEEL = 0x100;                        // the scroll wheel: only for TeamCycleKey ("WHEEL")
 int ParseKey(const char* s);                        // "RMOUSE", "F", "F5", "TAB", "70" ... ; 0 = none
 const char* KeyName(int code, char* buf, int n);    // for prompts and the log
 // Which key a window message is about: >0 key went down, <0 key came up (negated code), 0 = none.
@@ -39,6 +40,7 @@ namespace ctx {
 void Init();
 void OnHudElement(void* elem);           // every HUD element the game draws
 bool IsMenuElement(void* elem);
+bool Typing();                            // a multiplayer chat line is being typed
 void FrameEnd(bool hudDrawn);            // at present
 bool OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp);   // true = swallow
 void OnMouseDelta(int dx, int dy);       // real mouse movement while the menu has the mouse

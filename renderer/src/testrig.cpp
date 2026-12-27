@@ -90,6 +90,7 @@ void Frame() {
         } else if (sscanf(l, "at %d %d", &x, &y) == 2) { HooksMoveCursor(-10000, -10000); HooksMoveCursor(x, y); }
         else if (!strncmp(l, "click", 5)) { HooksMouseButton(true); HooksMouseButton(false); }
         else if (!strncmp(l, "key ", 4)) { int k = atoi(l + 4); HooksKey(k, true); HooksKey(k, false); }
+        else if (!strncmp(l, "wheel ", 6)) PostMessageA(HooksWindow(), WM_MOUSEWHEEL, MAKEWPARAM(0, (WORD)(short)atoi(l + 6)), 0);
         else if (!strncmp(l, "wait ", 5)) { g_until = GetTickCount() + atoi(l + 5); if (!g_until) g_until = 1; }
         else if (!strncmp(l, "shot ", 5)) { lstrcpynA(g_shot, l + 5, sizeof(g_shot)); be::GrabOutput(Save); return; }
         else if (!strncmp(l, "say ", 4)) Log("rig: %s [%u pictures, %u ms]", l + 4, be::g_presents, GetTickCount());

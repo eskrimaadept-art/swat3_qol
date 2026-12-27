@@ -44,6 +44,7 @@ const char* KeyName(int code, char* buf, int n) {
     case 4: lstrcpynA(buf, "MMB", n); return buf;
     case 5: lstrcpynA(buf, "Mouse 4", n); return buf;
     case 6: lstrcpynA(buf, "Mouse 5", n); return buf;
+    case KEY_WHEEL: lstrcpynA(buf, "Mouse wheel", n); return buf;
     }
     if (code >= VK_F1 && code <= VK_F12) { _snprintf(buf, n, "F%d", code - VK_F1 + 1); buf[n - 1] = 0; return buf; }
     UINT sc = MapVirtualKeyA(code, 0);
@@ -303,6 +304,7 @@ static void MouseDelta(int dx, int dy) { ctx::OnMouseDelta(dx, dy); }
 static bool OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, LRESULT* r) {
     *r = 0;
     if (m == WM_KEYDOWN && wp != VK_ESCAPE) pad::OtherInput();
+    if (m >= WM_KEYFIRST && m <= WM_KEYLAST && ctx::Typing()) return false;      // letters belong to the chat box
     if (ctx::OnMessage(h, m, wp, lp)) return true;
     if (qc::OnMessage(h, m, wp, lp)) return true;
     return false;
@@ -310,6 +312,7 @@ static bool OnMessage(HWND h, UINT m, WPARAM wp, LPARAM lp, LRESULT* r) {
 
 static int KeySetting(const char* key, const char* def) {
     char buf[64]; IniStr("Controls", key, def, buf, sizeof(buf));
+    if (!strcmp(key, "TeamCycleKey") && !_stricmp(buf, "WHEEL")) return KEY_WHEEL;
     return ParseKey(buf);
 }
 
@@ -318,8 +321,8 @@ void QolInstall() {
     if (done) return;
     done = true;
     QolConfig& q = g_qol;
-    q.menuKey = KeySetting("ContextMenuKey", "RMOUSE");
-    q.cycleKey = KeySetting("TeamCycleKey", "XMOUSE");
+    q.menuKey = KeySetting("ContextMenuKey", "Z");
+    q.cycleKey = KeySetting("TeamCycleKey", "WHEEL");
     q.elementKey = KeySetting("TeamElementKey", "NONE");
     q.redKey = KeySetting("TeamRedKey", "NONE");
     q.blueKey = KeySetting("TeamBlueKey", "NONE");

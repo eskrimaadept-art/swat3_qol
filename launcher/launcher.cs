@@ -22,8 +22,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("SWAT 3 Launcher")]
-[assembly: AssemblyVersion("2.5.0.0")]
-[assembly: AssemblyFileVersion("2.5.0.0")]
+[assembly: AssemblyVersion("2.5.1.0")]
+[assembly: AssemblyFileVersion("2.5.1.0")]
 
 static class Ini {
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WritePrivateProfileString(string s, string k, string v, string f);
@@ -124,8 +124,8 @@ class Launcher {
         Add("Stagger before falling", "They fight for their feet, clutch the wound and writhe. Higher is longer, 0 is straight down", "Ragdoll", "Stagger", "100", Range(0, 200, 25));
         Add("Bullet push", "How hard shots knock a falling body about", "Ragdoll", "BulletPush", "100", Range(0, 300, 25));
         curGroup = "Command menu";
-        Add("Menu button", null, "Controls", "ContextMenuKey", "RMOUSE", List("RMOUSE:Right mouse|MMOUSE:Middle mouse|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|Q:Q|TAB:Tab|NONE:Off"));
-        Add("Switch team button", "Element, red team, blue team", "Controls", "TeamCycleKey", "XMOUSE", List("XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|MMOUSE:Middle mouse|TAB:Tab|NONE:Off"));
+        Add("Menu button", null, "Controls", "ContextMenuKey", "Z", List("Z:Z|RMOUSE:Right mouse|MMOUSE:Middle mouse|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|Q:Q|TAB:Tab|NONE:Off"));
+        Add("Switch team button", "Element, red team, blue team", "Controls", "TeamCycleKey", "WHEEL", List("WHEEL:Scroll wheel|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|MMOUSE:Middle mouse|TAB:Tab|NONE:Off"));
         Add("Menu size", null, "Controls", "MenuSize", "70", Range(50, 150, 10));
         Add("Open at the selected team", "Off always opens the full menu", "Controls", "OpenAtSelectedTeam", "1");
         Add("Suggest reports", "Reports that fit what you are aiming at come first", "Controls", "ContextReports", "1");
@@ -401,7 +401,7 @@ class Launcher {
         bool was = false;
         t.Tick += delegate { bool r = Running(); if (r == was) return; was = r; if (!r && game != null) { game = null; w.WindowState = WindowState.Normal; w.Activate(); } if (page == "Play") ShowPlay(); };
         t.Start();
-        F<TextBlock>("Foot").Text = "Launcher 2.5.0";
+        F<TextBlock>("Foot").Text = "Launcher 2.5.1";
     }
 
     [STAThread] static void Main(string[] a) {
