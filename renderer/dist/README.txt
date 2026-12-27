@@ -1,3 +1,12 @@
+SWAT 3 Direct3D 11 renderer 0.29.0
+==================================
+Ragdolls (trial): people react for a moment before they fall.
+  - Most stagger a step or two the way the shot pushed them, bend over and reach for the wound, then collapse.
+    Another hit brings them down at once. Head shots, and now and then somebody else, drop straight away.
+  - Only what you see: they already count as dead, so nothing about how the mission plays changes.
+  - Stagger=100 under [Ragdoll] sets how long (0 = straight down). In the launcher: Gameplay, Ragdolls.
+  - Fixed: a body lying at somebody's feet could take the push of the bullets meant for them.
+
 SWAT 3 Direct3D 11 renderer 0.28.0
 ==================================
 New option (trial): ragdolls. People who are killed fall as a real body instead of a fixed animation.

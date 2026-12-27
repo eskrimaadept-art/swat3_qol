@@ -22,8 +22,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("SWAT 3 Launcher")]
-[assembly: AssemblyVersion("2.3.0.0")]
-[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyVersion("2.4.0.0")]
+[assembly: AssemblyFileVersion("2.4.0.0")]
 
 static class Ini {
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WritePrivateProfileString(string s, string k, string v, string f);
@@ -120,6 +120,7 @@ class Launcher {
         Add("Bullet wounds and blood spray", "Wounds soak through clothes. Needs the game's own Blood setting on", "Blood", "Wounds", "0");
         curGroup = "Ragdolls (trial)";
         Add("Ragdoll deaths", "People who are killed fall as a real body, against walls, stairs and each other", "Ragdoll", "Deaths", "0");
+        Add("Stagger before falling", "They stumble and clutch the wound first. Higher is longer, 0 is straight down", "Ragdoll", "Stagger", "100", Range(0, 200, 25));
         Add("Bullet push", "How hard shots knock a falling body about", "Ragdoll", "BulletPush", "100", Range(0, 300, 25));
         curGroup = "Command menu";
         Add("Menu button", null, "Controls", "ContextMenuKey", "RMOUSE", List("RMOUSE:Right mouse|MMOUSE:Middle mouse|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|Q:Q|TAB:Tab|NONE:Off"));
@@ -399,7 +400,7 @@ class Launcher {
         bool was = false;
         t.Tick += delegate { bool r = Running(); if (r == was) return; was = r; if (!r && game != null) { game = null; w.WindowState = WindowState.Normal; w.Activate(); } if (page == "Play") ShowPlay(); };
         t.Start();
-        F<TextBlock>("Foot").Text = "Launcher 2.3";
+        F<TextBlock>("Foot").Text = "Launcher 2.4";
     }
 
     [STAThread] static void Main(string[] a) {
