@@ -8,7 +8,7 @@ void QolInstall();                       // once, when the game hands us its win
 
 // ---- settings ([Controls], [Nametags], [QuickRestrain]) -------------------------------------
 struct QolConfig {
-    int menuKey = 'Z', cycleKey = 0x100 /* KEY_WHEEL */, elementKey = 0, redKey = 0, blueKey = 0;
+    int menuKey = 'Z', cycleKey = 0x100 /* KEY_WHEEL */, elementKey = 0, redKey = 0, blueKey = 0, goKey = 'G';
     int openAtTeam = 1, contextReports = 1, dynamicStack = 1, menuSize = 70;
     int tagsOn = 1, tagsMaxDist = 1500, tagsTextSize = 0;
     int qcOn = 1, qcReach = 80;
@@ -49,6 +49,9 @@ void MenuKey();                          // open / close, as the menu key does
 void CycleTeam();
 void Nav(int d);                         // the highlighted line up (-1) / down (1)
 void Accept();                           // choose the highlighted line
+void Keep();                             // keep it for "go"
+bool Go();                               // send what was kept; false = nothing was
+void Tune(const char* s);                // test rig
 void Cancel();
 bool InGame();
 }

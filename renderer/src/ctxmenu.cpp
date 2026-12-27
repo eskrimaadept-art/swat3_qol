@@ -5,7 +5,9 @@
 // offers (the game marks them) and lists them at the top; "dynamic stack" makes Stack Up
 // available on 9 in dynamic mode by swapping two rows of the game's menu table.
 #include "qol.h"
+#include "hooks.h"
 #include <stdio.h>
+#include <math.h>
 
 namespace ctx {
 
@@ -21,6 +23,7 @@ struct Item {
     bool avail;
     int value;         // 0 = game item, 1 = "All commands", 2 = report
     int extra;         // the game's "report applies now" flag
+    int cmd;           // the order it sends
     char label[64];
 };
 
@@ -81,6 +84,7 @@ static void ReadItems() {
         const char* l = *(const char**)(rec + 0x34);
         lstrcpynA(it.label, l && Readable(l, 1) ? l : "", sizeof(it.label));
         it.extra = *(int*)(rec + 0x20);
+        it.cmd = *(int*)(rec + 0xc);
         list.push(it);
     }
     int cur = CurMenu();
@@ -119,10 +123,32 @@ static void Close(bool pressBack) {
     Hide();
 }
 
-static void Choose() {
+#include "ongo.h"
+
+static bool SinglePlayer() { return !((int(__cdecl*)())0x42e290)(); }
+static bool Keepable() {                // the level shown has an order that can wait for "go"
+    if (!g_goOn || !SinglePlayer()) return false;
+    for (auto& it : g_items) if (it.value == 0 && it.avail && it.target <= 0 && CanKeep(it.cmd)) return true;
+    return false;
+}
+
+static void Choose(bool keep = false) {
     if (g_sel < 0 || g_sel >= g_items.size() || g_step) return;
     Item it = g_items[g_sel];
     if (!it.avail) return;
+    if (keep && it.value == 0 && it.target <= 0) {
+        if (!CanKeep(it.cmd) || !SinglePlayer()) return;                  // cannot wait: nothing happens
+        bool gas = it.cmd == 0xb || it.cmd == 0xd || it.cmd == 0x21;     // "CS gas: yes / no" is a level of its own
+        if (Entry(it.cmd) && g_parent[0] && it.cmd != 8 && it.cmd != 9) { _snprintf(g_keepLabel, sizeof(g_keepLabel), "%s%s", g_parent, gas ? " (CS gas)" : ""); g_keepLabel[63] = 0; }
+        else lstrcpynA(g_keepLabel, it.label, sizeof(g_keepLabel));
+        g_keep = true; g_kept = false;
+        SpeechMute(0); Press(0x37 + it.slot);
+        g_keep = false;
+        if (!g_kept) Log("on my go: the game did not take the order");
+        Close(false); g_dirty = true;
+        return;
+    }
+    if (it.value == 0 && it.target > 0) lstrcpynA(g_parent, it.label, sizeof(g_parent));
     if (it.value == 1) {                                  // All commands: back to the top level
         SpeechMute(250); Press(0x35); g_teamMode = false; g_sel = 0; g_accum = 0;
     } else if (it.value == 2) {                           // a report: top -> Report -> the report
@@ -133,7 +159,7 @@ static void Choose() {
     } else {
         SpeechMute(0);
         Press(0x37 + it.slot);
-        if (it.target > 0) { g_sel = 0; g_accum = 0; }
+        if (it.target > 0) { g_sel = g_teamMode ? 1 : 0; g_accum = 0; }      // (line 0 is "All commands")
         else Close(false);
     }
     g_dirty = true;
@@ -289,6 +315,14 @@ static void DrawPopup() {
     int textW = 0;
     for (auto& it : g_items) { Label(it, buf, sizeof(buf)); SIZE s; GetTextExtentPoint32A(dc, buf, (int)strlen(buf), &s); if (s.cx > textW) textW = s.cx; }
     if (header) { SIZE s; GetTextExtentPoint32A(dc, kToast[g_team], (int)strlen(kToast[g_team]), &s); if (s.cx > textW) textW = s.cx; }
+    char foot[64] = "";
+    if (Keepable()) {
+        char k[24];
+        if (pad::InUse()) lstrcpynA(foot, "X:  on my go", sizeof(foot));
+        else { int hk = HoldKey(); _snprintf(foot, sizeof(foot), "%s:  on my go", hk == 2 ? "Right-click" : hk == 4 ? "Middle-click" : KeyName(hk, k, sizeof(k))); }
+        SIZE s; GetTextExtentPoint32A(dc, foot, (int)strlen(foot), &s); if (s.cx > textW) textW = s.cx;
+        rows++;
+    }
     int w = textW + 2 * pad, h = rows * rowH + pad;
     BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
     bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
@@ -325,6 +359,7 @@ static void DrawPopup() {
         SetTextColor(dc, c);
         TextOutA(dc, pad, ty + i * rowH, buf, (int)strlen(buf));
     }
+    if (foot[0]) { SetTextColor(dc, 0x96e696); TextOutA(dc, pad, ty + g_items.size() * rowH, foot, (int)strlen(foot)); }
     GdiFlush();
     g_px.resize(w * h);
     const uint32_t a = 235;
@@ -340,6 +375,46 @@ static void DrawPopup() {
     g_py0 = (oh - h) / 2;
     g_pxNew = true;
     g_shown = true;
+}
+
+// ---- test rig: where doors, officers and orders are; stand somewhere and look at a point -----------
+static float g_lookAt[3]; static bool g_looking;
+static bool g_calm;                             // everyone but the officers is kept out of the way
+static void RigFrame() {
+    if (g_calm && InGame()) {
+        uint8_t* ses = *(uint8_t**)(QolEngine() + 0x4d4); int n = *(int*)(ses + 0x809c);
+        for (int i = 0; i < n; i++) {
+            uint8_t* w = *(uint8_t**)(ses + 0x409c + 4 * i); uint8_t* o = w ? *(uint8_t**)(w + 0x34) : nullptr;
+            if (o && Readable(o, 0xdf4) && ((int(__thiscall*)(void*, const char*))0x434780)(o, "Char") && o[0xb30] != 1) *(float*)(o + 0x20) = 3000;
+        }
+    }
+    if (!g_looking) return;
+    uint8_t* v = QolRenderer() ? *(uint8_t**)(QolRenderer() + 0x7c) : nullptr; if (!v) return;
+    const float* m = (const float*)(v + 0x2c); float c[3];
+    for (int i = 0; i < 3; i++) c[i] = g_lookAt[0] * m[i] + g_lookAt[1] * m[3 + i] + g_lookAt[2] * m[6 + i] + m[9 + i];
+    float yaw = atan2f(c[0], c[2]), pitch = atan2f(c[1], sqrtf(c[0] * c[0] + c[2] * c[2]));
+    if (fabsf(yaw) < 0.004f && fabsf(pitch) < 0.004f) { g_looking = false; return; }
+    g_lookX += yaw * 40; g_lookY -= pitch * 40;
+}
+void Tune(const char* s) {
+    float x, y, z;
+    if (sscanf(s, "look %f %f %f", &x, &y, &z) == 3) { g_lookAt[0] = x; g_lookAt[1] = y; g_lookAt[2] = z; g_looking = true; return; }
+    if (!strncmp(s, "calm ", 5)) { g_calm = atoi(s + 5) != 0; return; }
+    uint8_t* me = Player(); if (!me) { Log("order: no player"); return; }
+    if (sscanf(s, "stand %f %f %f", &x, &y, &z) == 3) { float p[3] = {x, y, z}; memcpy(me + 0x1c, p, 12); return; }
+    if (!strncmp(s, "right", 5)) { PostMessageA(HooksWindow(), WM_RBUTTONDOWN, 0, 0); PostMessageA(HooksWindow(), WM_RBUTTONUP, 0, 0); return; }
+    uint8_t* eng = QolEngine(); uint8_t* ses = *(uint8_t**)(eng + 0x4d4); int n = *(int*)(ses + 0x809c);
+    uint8_t* ts = *(uint8_t**)(ses + 0xc138);
+    Log("order: t %.1f teams %d %d %d dynamic %d kept %d %d", GameTime(), ts ? (char)ts[0x334] : -1, ts ? (char)ts[0x348] : -1, ts ? (char)ts[0x35c] : -1, DynamicMode(), g_held[0].on, g_held[1].on);
+    for (int i = 0; i < n; i++) {
+        uint8_t* w = *(uint8_t**)(ses + 0x409c + 4 * i); uint8_t* o = w ? *(uint8_t**)(w + 0x34) : nullptr;
+        if (!o || !Readable(o, 0xdf4)) continue;
+        auto is = [&](const char* c) { return ((int(__thiscall*)(void*, const char*))0x434780)(o, c) != 0; };
+        const float* p = (const float*)(o + 0x1c);
+        if (is("Char")) { if (o[0xb30] == 1 || strstr(s, "all")) Log("  %.20s role %d kind %d state %d  %.0f %.0f %.0f%s", w + 0x12, o[0xb1c], o[0xb30], o[0xdf0], p[0], p[1], p[2], o == me ? " me" : ""); }
+        else if (is("Door") || is("SlidingDoor")) { if (strstr(s, "doors")) Log("  door %d  %.0f %.0f %.0f state %d locked %d flags %d", i, p[0], p[1], p[2], o[0x4a4], o[0x530], *(int*)(o + 0x404)); }
+        if (strstr(s, "dump") && atoi(strstr(s, "dump") + 4) == i) for (int k = 0; k < 0x200; k += 16) { const float* f = (const float*)(o + k); Log("   +%x %g %g %g %g", k, f[0], f[1], f[2], f[3]); }
+    }
 }
 
 // ---- per frame ----------------------------------------------------------------------------
@@ -381,6 +456,8 @@ void FrameEnd(bool) {
         if (g_step) Hide();
     }
     if (g_shown && g_open && g_pw > 0) { OverlayImage(g_pxNew ? g_px.p : nullptr, g_pw, g_ph, g_px0, g_py0); g_pxNew = false; }
+    HeldFrame();
+    if (g_rig) RigFrame();
     // team toast
     if (!g_open && InGame() && GetTickCount() - g_toastTick < 1500) {
         int vw, vh; be::GetVirtualMode(&vw, &vh);
@@ -430,6 +507,7 @@ void MenuKey() {
 void CycleTeam() { if (InGame()) PickTeam((g_team + 1) % 3); }
 void Nav(int d) { if (Active()) Move(d); }
 void Accept() { if (Active()) Choose(); }
+void Keep() { if (Active()) Choose(true); }
 void Cancel() { if (Active()) Close(true); }
 
 bool OnMessage(HWND, UINT m, WPARAM wp, LPARAM lp) {
@@ -455,6 +533,8 @@ bool OnMessage(HWND, UINT m, WPARAM wp, LPARAM lp) {
         if (n) PickTeam(((g_team - n) % 3 + 3) % 3);
         return true;
     }
+    if (g_qol.goKey && k == g_qol.goKey && !rep && Go()) return true;       // with nothing kept the key stays the game's
+    if (g_open && g_goOn && (k == HoldKey() || k == -HoldKey())) { if (k > 0) Choose(true); return true; }
     // the menu key
     if (g_qol.menuKey && (k == g_qol.menuKey || k == -g_qol.menuKey)) {
         if (k > 0 && !rep) MenuKey();
@@ -483,6 +563,7 @@ void Init() {
     if (t) g_vtbl = (uintptr_t)t;
     char a[32], b[32], c[32], d[32], e[32];
     Log("command menu key: %s (code %d)", g_qol.menuKey ? KeyName(g_qol.menuKey, a, 32) : "NONE", g_qol.menuKey);
+    InitHeld();
     Log("context reports: %d, stack in dynamic mode: %d", g_qol.contextReports, g_qol.dynamicStack);
     Log("team keys: cycle %s, element %s, red %s, blue %s; menu opens %s", KeyName(g_qol.cycleKey, b, 32), KeyName(g_qol.elementKey, c, 32),
         KeyName(g_qol.redKey, d, 32), KeyName(g_qol.blueKey, e, 32), g_qol.openAtTeam ? "at the selected team" : "at the top level");

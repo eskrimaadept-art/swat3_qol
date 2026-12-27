@@ -326,6 +326,7 @@ void QolInstall() {
     q.elementKey = KeySetting("TeamElementKey", "NONE");
     q.redKey = KeySetting("TeamRedKey", "NONE");
     q.blueKey = KeySetting("TeamBlueKey", "NONE");
+    q.goKey = KeySetting("GoKey", "NONE");
     q.openAtTeam = IniInt("Controls", "OpenAtSelectedTeam", 1);
     q.contextReports = IniInt("Controls", "ContextReports", 1);
     q.dynamicStack = IniInt("Controls", "DynamicStack", 1);

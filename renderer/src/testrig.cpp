@@ -95,6 +95,7 @@ void Frame() {
         else if (!strncmp(l, "shot ", 5)) { lstrcpynA(g_shot, l + 5, sizeof(g_shot)); be::GrabOutput(Save); return; }
         else if (!strncmp(l, "say ", 4)) Log("rig: %s [%u pictures, %u ms]", l + 4, be::g_presents, GetTickCount());
         else if (!strncmp(l, "vm ", 3)) vm::Tune(l + 3);
+        else if (!strncmp(l, "order ", 6)) ctx::Tune(l + 6);
         else if (!strncmp(l, "loco ", 5)) loco::Tune(l + 5);
         else if (!strncmp(l, "gore ", 5)) gore::Tune(l + 5);
         else if (!strncmp(l, "doll ", 5)) doll::Tune(l + 5);

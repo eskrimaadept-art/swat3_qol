@@ -21,7 +21,7 @@ static const struct { const char* ini; const char* name; const char* def; } kBut
 
 // What a button can do: the game's command name, or one of ours (@)
 static const struct { const char* cmd; const char* label; } kActions[] = {
-    {"", "Nothing"}, {"fire", "Fire"}, {"usegeneric", "Interact"}, {"@orders", "Command menu"}, {"@team", "Switch team"},
+    {"", "Nothing"}, {"fire", "Fire"}, {"usegeneric", "Interact"}, {"@orders", "Command menu"}, {"@team", "Switch team"}, {"@go", "Go (held orders)"},
     {"comply", "Shout for compliance"}, {"reload", "Reload"}, {"@weapon", "Switch weapon"}, {"gun1", "Primary weapon"}, {"gun2", "Sidearm"},
     {"ammo1", "Ammo type 1"}, {"ammo2", "Ammo type 2"}, {"zoom", "Zoom"}, {"flashlight", "Flashlight"}, {"movefast", "Run"}, {"crouch", "Crouch / stand"},
     {"templeanleft", "Lean left"}, {"templeanright", "Lean right"}, {"llean", "Lean left and stay"}, {"rlean", "Lean right and stay"}, {"nolean", "Stop leaning"},
@@ -102,6 +102,7 @@ static void Action(int b, bool down) {
         if (!down) return;
         if (!strcmp(c, "@orders")) ctx::MenuKey();
         else if (!strcmp(c, "@team")) ctx::CycleTeam();
+        else if (!strcmp(c, "@go")) ctx::Go();
         else if (!strcmp(c, "@weapon")) { g_secondary = !g_secondary; const char* g = g_secondary ? "gun2" : "gun1"; Btn(g, true); Btn(g, false); }
         return;
     }
@@ -273,6 +274,8 @@ static void Poll() {
             else if (!g_navNext || (int)(t - g_navNext) >= 0) { ctx::Nav(d); g_navNext = t + (g_navNext ? 110 : 350); if (!g_navNext) g_navNext = 1; }
             if (pressed[B_A] || pressed[B_RT]) ctx::Accept();
             else if (pressed[B_B]) ctx::Cancel();
+            else if (pressed[B_X]) ctx::Keep();
+            else if (pressed[B_Y] && ctx::Go()) {}
             else for (int b = 0; b < B_COUNT; b++) if (pressed[b] && kActions[g_pad.bind[b]].cmd[0] == '@') { Action(b, true); break; }
             break;
         }

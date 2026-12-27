@@ -1,5 +1,14 @@
-SWAT 3 Direct3D 11 renderer 0.32.0
+SWAT 3 Direct3D 11 renderer 0.33.0
 ==================================
+
+"On my go" orders (single-player, off until you pick a key):
+  - Set GoKey=G under [Controls], or pick the key in the launcher (Gameplay, Command menu).
+  - In the command menu, right-click an order instead of choosing it. The team lines up at that door and
+    waits; the order is listed on screen. Do the same for the other team at another door.
+  - The go key sends every order kept. Any new order to a team, such as Fall In, cancels the one it had.
+  - Controller: X keeps the highlighted order; with the menu open, Y sends them.
+  - A team that has to come through the other team's door will open it on the way.
+
 New buttons for the command menu:
   - Z opens it, and the scroll wheel switches team (Element / Red / Blue). In the open menu the wheel
     moves through the orders, as before. The right mouse button is free for the game's own zoom.

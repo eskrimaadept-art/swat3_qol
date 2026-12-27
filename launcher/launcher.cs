@@ -22,8 +22,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 [assembly: AssemblyTitle("SWAT 3 Launcher")]
-[assembly: AssemblyVersion("2.5.1.0")]
-[assembly: AssemblyFileVersion("2.5.1.0")]
+[assembly: AssemblyVersion("2.5.2.0")]
+[assembly: AssemblyFileVersion("2.5.2.0")]
 
 static class Ini {
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WritePrivateProfileString(string s, string k, string v, string f);
@@ -126,6 +126,7 @@ class Launcher {
         curGroup = "Command menu";
         Add("Menu button", null, "Controls", "ContextMenuKey", "Z", List("Z:Z|RMOUSE:Right mouse|MMOUSE:Middle mouse|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|Q:Q|TAB:Tab|NONE:Off"));
         Add("Switch team button", "Element, red team, blue team", "Controls", "TeamCycleKey", "WHEEL", List("WHEEL:Scroll wheel|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5|MMOUSE:Middle mouse|TAB:Tab|NONE:Off"));
+        Add("\"On my go\" button", "Right-click an order to hold it; this button sends red and blue together. Single-player", "Controls", "GoKey", "NONE", List("NONE:Off|G:G|X:X|TAB:Tab|MMOUSE:Middle mouse|XMOUSE:Mouse button 4|YMOUSE:Mouse button 5"));
         Add("Menu size", null, "Controls", "MenuSize", "70", Range(50, 150, 10));
         Add("Open at the selected team", "Off always opens the full menu", "Controls", "OpenAtSelectedTeam", "1");
         Add("Suggest reports", "Reports that fit what you are aiming at come first", "Controls", "ContextReports", "1");
@@ -401,7 +402,7 @@ class Launcher {
         bool was = false;
         t.Tick += delegate { bool r = Running(); if (r == was) return; was = r; if (!r && game != null) { game = null; w.WindowState = WindowState.Normal; w.Activate(); } if (page == "Play") ShowPlay(); };
         t.Start();
-        F<TextBlock>("Foot").Text = "Launcher 2.5.1";
+        F<TextBlock>("Foot").Text = "Launcher 2.5.2";
     }
 
     [STAThread] static void Main(string[] a) {
