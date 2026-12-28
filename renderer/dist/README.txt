@@ -1,5 +1,10 @@
 SWAT 3 Direct3D 11 renderer 0.35.0
 ==================================
+New look: the command menu, the team notice, the restrain prompt and the names over officers now match the
+game's own order list: amber titles, blue lines and small blue key plates.
+
+SWAT 3 Direct3D 11 renderer 0.34.0
+==================================
 New: MUZZLE FLASH (Options, GRAPHICS; ORIGINAL at first). SUBTLE, NORMAL or STRONG lets every shot light up
 the walls, floor and people around it for a moment, and your own hands with SHOW WEAPON on.
   - Whoever fires: you, your team or suspects. Silenced weapons give no light.
