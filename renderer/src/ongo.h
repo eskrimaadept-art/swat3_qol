@@ -93,18 +93,18 @@ static void HeldFrame() {
     int x, y; VirtToOut(vw / 2.0, vh * 0.80, &x, &y);
     int fh = oh / 50; if (fh < 13) fh = 13;
     if (g_goTick) {
-        if (GetTickCount() - g_goTick < 1000) OverlayText("GO", 0x96e696, oh / 30, x, y, 1); else g_goTick = 0;
+        if (GetTickCount() - g_goTick < 1000) OverlayText("Go", hud::Ref(hud::kTitle), oh / 30, x, y, 1); else g_goTick = 0;
     }
     if (!AnyHeld()) return;
     char s[64], k[24];
     const char* pb = pad::InUse() ? pad::LabelFor("@go") : nullptr;
-    _snprintf(s, sizeof(s), "[%s]  GO", pad::InUse() ? pb ? pb : "MENU + Y" : KeyName(g_qol.goKey, k, sizeof(k))); s[63] = 0;
-    OverlayText(s, 0x96e696, fh, x, y, 1); y += fh * 4 / 3;
+    _snprintf(s, sizeof(s), "\x01%s\x06Go", pad::InUse() ? pb ? pb : "MENU + Y" : KeyName(g_qol.goKey, k, sizeof(k))); s[63] = 0;
+    OverlayText(s, hud::Ref(hud::kText), fh, x, y, 1); y += fh * 3 / 2;
     bool both = g_held[0].on && g_held[1].on && g_held[0].id == g_held[1].id;
     for (int t = 0; t < 2; t++) {
         if (!g_held[t].on || (both && t)) continue;
-        _snprintf(s, sizeof(s), "%s:  %s", kToast[both ? 0 : t + 1], g_held[t].label); s[63] = 0;
-        OverlayText(s, kTeamColor[both ? 0 : t + 1], fh, x, y, 1); y += fh * 4 / 3;
+        char r[48]; _snprintf(r, sizeof(r), ":  %s", g_held[t].label); r[47] = 0; TeamText(s, sizeof(s), both ? 0 : t + 1, r);
+        OverlayText(s, hud::Ref(hud::kTitle), fh, x, y, 1); y += fh * 3 / 2;
     }
 }
 static void InitHeld() {

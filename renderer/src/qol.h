@@ -30,6 +30,20 @@ uint8_t* QolRenderer();                             // the game's 3D view (camer
 
 // Text drawn over the picture, at output resolution. Sprites are cached by text/colour/size.
 // align: 0 = centre the text on x, bottom at y; 1 = centre on x and y
+// Text in the look of the game's order list (hudtext.cpp). A line may start with plates: kKey "F" kEnd "Restrain"
+namespace hud {
+enum : char { kKey = 1, kRed, kBlue, kAmber, kOff, kEnd, kBothMark };   // blue key, red team, blue team, amber, unavailable
+const uint32_t kText = 0x6ab0f8, kTitle = 0xf0aa40, kBright = 0xffffff, kGone = 0x7c7c80, kBothTeams = 1, kBold = 2;   // 0xrrggbb
+struct Canvas {                                  // premultiplied picture
+    Vec<uint32_t> px; int w, h;
+    void Init(int w, int h);
+    void Put(int x, int y, uint32_t rgb, int alpha);
+    void Fill(int x0, int y0, int x1, int y1, uint32_t rgb, int alpha, int alphaRight = -1);
+    void Text(int x, int y, const char* s, int n, int fh, uint32_t rgb, bool plate, bool rimmed);
+};
+int Line(Canvas* c, int x, int y, const char* s, int fh, uint32_t rgb, uint32_t how = 0);
+inline COLORREF Ref(uint32_t rgb) { return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255); }
+}
 void OverlayText(const char* text, COLORREF color, int heightPx, int x, int y, int align);
 void OverlayImage(const uint32_t* premulArgb, int w, int h, int x, int y);   // drawn this frame only
 // Map game (virtual) pixels to output pixels
@@ -75,6 +89,7 @@ void Draw();                             // names of officers in view
 
 // ---- quick restrain (quickcuff.cpp) -------------------------------------------------------
 namespace qc {
+extern bool g_preview;
 void Init();
 void Update();                           // per frame: find who can be restrained, draw the prompt
 bool Interact(bool down);                // the interact key; true = used for restraining

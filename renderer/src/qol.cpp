@@ -187,31 +187,7 @@ void VirtToOut(double vx, double vy, int* ox, int* oy) {
 struct Sprite { char text[64]; COLORREF color; int h; be::Tex* tex; int w, th; DWORD used; };
 static Sprite g_sprites[64];
 
-static HFONT FontFor(int h) {
-    static struct { int h; HFONT f; } cache[8];
-    static int next;
-    for (auto& c : cache) if (c.f && c.h == h) return c.f;
-    auto& c = cache[next++ & 7];
-    if (c.f) DeleteObject(c.f);
-    c.h = h;
-    c.f = CreateFontA(-h, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Tahoma");
-    return c.f;
-}
-
-// White text on black into a DIB: returns the coverage (0..255) per pixel
-static bool RenderMask(HDC dc, uint32_t* bits, int w, int h, const char* s, int o, bool outline) {
-    memset(bits, 0, (size_t)w * h * 4);
-    GdiFlush();
-    SetTextColor(dc, 0xffffff);
-    int n = (int)strlen(s);
-    if (outline) {
-        for (int dy = -o; dy <= o; dy++) for (int dx = -o; dx <= o; dx++) if (dx || dy) TextOutA(dc, o + dx, o + dy, s, n);
-    } else TextOutA(dc, o, o, s, n);
-    GdiFlush();
-    return true;
-}
-
-static Sprite* MakeSprite(const char* text, COLORREF color, int h) {
+static Sprite* MakeSprite(const char* text, COLORREF color, int h, bool bold) {
     DWORD now = GetTickCount();
     Sprite* slot = nullptr;
     for (auto& s : g_sprites)
@@ -222,49 +198,22 @@ static Sprite* MakeSprite(const char* text, COLORREF color, int h) {
         for (auto& s : g_sprites) if (now - s.used > now - slot->used) slot = &s;
         be::TexDestroy(slot->tex); slot->tex = nullptr;
     }
-    HDC dc = CreateCompatibleDC(nullptr);
-    HGDIOBJ oldF = SelectObject(dc, FontFor(h));
-    SetBkMode(dc, TRANSPARENT);
-    SIZE sz; GetTextExtentPoint32A(dc, text, (int)strlen(text), &sz);
-    int o = h >= 24 ? 2 : 1;
-    int w = sz.cx + 2 * o + 2, th = sz.cy + 2 * o;
-    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -th;
-    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
-    uint32_t* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void**)&bits, nullptr, 0);
-    Sprite* result = nullptr;
-    if (bmp && bits) {
-        HGDIOBJ oldB = SelectObject(dc, bmp);
-        Vec<uint8_t> outline; outline.resize(w * th);
-        RenderMask(dc, bits, w, th, text, o, true);
-        for (int i = 0; i < w * th; i++) outline[i] = (uint8_t)(bits[i] & 255);
-        RenderMask(dc, bits, w, th, text, o, false);
-        Vec<uint32_t> px; px.resize(w * th);
-        uint32_t cr = GetRValue(color), cg = GetGValue(color), cb = GetBValue(color);
-        for (int i = 0; i < w * th; i++) {
-            uint32_t a = bits[i] & 255;                      // text coverage
-            uint32_t ao = outline[i] * 220 / 255;            // dark outline, slightly see-through
-            uint32_t alpha = a + ao * (255 - a) / 255;
-            px[i] = (alpha << 24) | ((cr * a / 255) << 16) | ((cg * a / 255) << 8) | (cb * a / 255);
-        }
-        SelectObject(dc, oldB);
-        be::Tex* t = be::TexCreate(w, th, false);
-        if (t) {
-            be::TexUpload(t, px.p, w * 4);
-            lstrcpynA(slot->text, text, sizeof(slot->text));
-            slot->color = color; slot->h = h; slot->tex = t; slot->w = w; slot->th = th; slot->used = now;
-            result = slot;
-        }
-        DeleteObject(bmp);
-    }
-    SelectObject(dc, oldF);
-    DeleteDC(dc);
-    return result;
+    const int m = h / 4 + 2;                       // room for the shadow
+    uint32_t rgb = GetRValue(color) << 16 | GetGValue(color) << 8 | GetBValue(color), how = text[0] == hud::kBothMark ? hud::kBothTeams : bold ? hud::kBold : 0;
+    const char* s = text[0] == hud::kBothMark ? text + 1 : text;
+    hud::Canvas c; c.Init(hud::Line(nullptr, 0, 0, s, h, rgb, how) + 2 * m, h * 5 / 4 + 2 * m);
+    hud::Line(&c, m, m, s, h, rgb, how);
+    be::Tex* t = be::TexCreate(c.w, c.h, false);
+    if (!t) return nullptr;
+    be::TexUpload(t, c.px.p, c.w * 4);
+    lstrcpynA(slot->text, text, sizeof(slot->text));
+    slot->color = color; slot->h = h; slot->tex = t; slot->w = c.w; slot->th = c.h; slot->used = now;
+    return slot;
 }
 
 void OverlayText(const char* text, COLORREF color, int h, int x, int y, int align) {
     if (!text || !*text) return;
-    Sprite* s = MakeSprite(text, color, h);
+    Sprite* s = MakeSprite(text, color, h, align == 0);        // names over heads: bold
     if (!s) return;
     int x0 = x - s->w / 2, y0 = align == 0 ? y - s->th : y - s->th / 2;
     be::OverlayAdd(s->tex, x0, y0, s->w, s->th);

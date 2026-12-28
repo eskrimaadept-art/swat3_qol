@@ -14,8 +14,11 @@ namespace ctx {
 static const uintptr_t kMenuVtbl = 0x65ff9c;
 static uintptr_t g_vtbl = kMenuVtbl;
 static const char* kTeamNames[3] = {"Element", "Red", "Blue"};
-static const char* kToast[3] = {"ELEMENT", "RED TEAM", "BLUE TEAM"};
-static const COLORREF kTeamColor[3] = {0x5ac8eb, 0x3c3ceb, 0xff8250};
+static const char* kToast[3] = {"Element", "Red Team", "Blue Team"};
+// "Red Team" with its plate, in the look of the game's order list
+static void TeamText(char* out, int n, int team, const char* rest) {
+    _snprintf(out, n, "%s%c%c%s%s", team ? "" : "\x07", team == 2 ? hud::kBlue : hud::kRed, hud::kEnd, kToast[team], rest); out[n - 1] = 0;
+}
 
 struct Item {
     int slot;          // game menu slot 0..9 (-1 = ours)
@@ -293,86 +296,45 @@ static void DynamicStack() {
 
 // ---- popup picture ------------------------------------------------------------------------
 static void Label(const Item& it, char* out, int n) {
-    if (it.value == 1) _snprintf(out, n, "\xab   %s", it.label);
-    else if (it.value == 2) _snprintf(out, n, "\xbb   %s", it.label);
-    else _snprintf(out, n, "%d   %s%s", (it.slot + 1) % 10, it.label, it.target > 0 ? "   \xbb" : "");
+    if (it.value == 1) _snprintf(out, n, "%c\x8b%c%s", hud::kKey, hud::kEnd, it.label);
+    else if (it.value == 2) _snprintf(out, n, "%c!%c%s", hud::kAmber, hud::kEnd, it.label);
+    else _snprintf(out, n, "%c%d%c%s%s", it.avail ? hud::kKey : hud::kOff, (it.slot + 1) % 10, hud::kEnd, it.label, it.target > 0 ? "  \x9b" : "");
     out[n - 1] = 0;
 }
 
-static inline uint32_t Px(COLORREF c) { return 0xff000000u | (GetRValue(c) << 16) | (GetGValue(c) << 8) | GetBValue(c); }
-
+// The same list the game shows in its corner, next to the crosshair and larger, with a bar on the chosen line
 static void DrawPopup() {
     int ow, oh; be::GetOutputSize(&ow, &oh);
-    int fh = g_qol.menuSize * oh / 3800; if (fh < 11) fh = 11;
-    int rowH = fh + fh / 2, pad = fh;
-    bool header = g_teamMode;
-    int rows = g_items.size() + (header ? 1 : 0);
-    if (!rows) { Hide(); return; }
-    HDC dc = CreateCompatibleDC(nullptr);
-    HFONT font = CreateFontA(-fh, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Tahoma");
-    HGDIOBJ oldF = SelectObject(dc, font);
-    char buf[96];
-    int textW = 0;
-    for (auto& it : g_items) { Label(it, buf, sizeof(buf)); SIZE s; GetTextExtentPoint32A(dc, buf, (int)strlen(buf), &s); if (s.cx > textW) textW = s.cx; }
-    if (header) { SIZE s; GetTextExtentPoint32A(dc, kToast[g_team], (int)strlen(kToast[g_team]), &s); if (s.cx > textW) textW = s.cx; }
-    char foot[64] = "";
+    int fh = g_qol.menuSize * oh / 3600; if (fh < 11) fh = 11;
+    int rowH = fh * 3 / 2, pad = fh * 2 / 3, in = g_teamMode ? fh * 2 / 3 : 0;      // lines under a title stand in a little, as in the game
+    if (g_items.empty()) { Hide(); return; }
+    char title[64], foot[64] = "", buf[96];
+    const uint32_t both = g_team ? 0 : hud::kBothTeams;
+    _snprintf(title, sizeof(title), "%c%c%s", g_team == 2 ? hud::kBlue : hud::kRed, hud::kEnd, kToast[g_team]);
+    int textW = g_teamMode ? hud::Line(nullptr, 0, 0, title, fh, 0, both) : 0;
+    auto grow = [&](const char* s) { int w = in + hud::Line(nullptr, 0, 0, s, fh, 0); if (w > textW) textW = w; };
+    for (auto& it : g_items) { Label(it, buf, sizeof(buf)); grow(buf); }
     if (Keepable()) {
-        char k[24];
-        if (pad::InUse()) lstrcpynA(foot, "X:  on my go", sizeof(foot));
-        else { int hk = HoldKey(); _snprintf(foot, sizeof(foot), "%s:  on my go", hk == 2 ? "Right-click" : hk == 4 ? "Middle-click" : KeyName(hk, k, sizeof(k))); }
-        SIZE s; GetTextExtentPoint32A(dc, foot, (int)strlen(foot), &s); if (s.cx > textW) textW = s.cx;
-        rows++;
+        char k[24]; int hk = HoldKey();
+        _snprintf(foot, sizeof(foot), "%c%s%cOn my go", hud::kKey, pad::InUse() ? "X" : hk == 2 ? "Right-click" : hk == 4 ? "Middle-click" : KeyName(hk, k, sizeof(k)), hud::kEnd);
+        foot[sizeof(foot) - 1] = 0; grow(foot);
     }
-    int w = textW + 2 * pad, h = rows * rowH + pad;
-    BITMAPINFO bi = {}; bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32;
-    uint32_t* bits = nullptr;
-    HBITMAP bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void**)&bits, nullptr, 0);
-    if (!bmp || !bits) { SelectObject(dc, oldF); DeleteObject(font); DeleteDC(dc); return; }
-    HGDIOBJ oldB = SelectObject(dc, bmp);
-    auto fill = [&](int x0, int y0, int x1, int y1, uint32_t c) {
-        for (int y = y0 < 0 ? 0 : y0; y < y1 && y < h; y++) for (int x = x0 < 0 ? 0 : x0; x < x1 && x < w; x++) bits[y * w + x] = c;
-    };
-    fill(0, 0, w, h, 0xff141c24);
-    int y = pad / 2;
-    if (header) {
-        COLORREF tc = kTeamColor[g_team];
-        uint32_t dark = 0xff000000u | ((GetRValue(tc) * 2 / 5) << 16) | ((GetGValue(tc) * 2 / 5) << 8) | (GetBValue(tc) * 2 / 5);
-        fill(0, 0, w, y + rowH, dark);
-        y += rowH;
-    }
-    for (int i = 0; i < g_items.size(); i++) if (i == g_sel) fill(2, y + i * rowH, w - 2, y + (i + 1) * rowH, 0xff2f5d7a);
-    // border
-    fill(0, 0, w, 1, 0xff5a7890); fill(0, h - 1, w, h, 0xff5a7890); fill(0, 0, 1, h, 0xff5a7890); fill(w - 1, 0, w, h, 0xff5a7890);
-    GdiFlush();
-    SetBkMode(dc, TRANSPARENT);
-    int ty = pad / 2 + (rowH - fh) / 2;
-    if (header) {
-        SetTextColor(dc, kTeamColor[g_team]);
-        TextOutA(dc, pad, ty, kToast[g_team], (int)strlen(kToast[g_team]));
-        ty += rowH;
-    }
-    for (int i = 0; i < g_items.size(); i++) {
+    int rows = g_items.size() + (g_teamMode ? 1 : 0);
+    hud::Canvas c; c.Init(textW + 3 * pad, rows * rowH + (foot[0] ? rowH * 3 / 2 : 0) + pad);
+    c.Fill(0, 0, c.w, c.h, 0x06080c, 165, 105);                     // faint shade, so that it reads in front of lamps and white walls
+    int y = pad / 2, ty = (rowH - fh) / 2;
+    if (g_teamMode) { hud::Line(&c, pad, y + ty, title, fh, hud::kTitle, both); y += rowH; }
+    for (int i = 0; i < g_items.size(); i++, y += rowH) {
         const Item& it = g_items[i];
+        if (i == g_sel) { c.Fill(0, y, c.w, y + rowH, 0x3a7cc8, 190, 70); c.Fill(0, y, fh / 6 + 1, y + rowH, hud::kTitle, 255); }
         Label(it, buf, sizeof(buf));
-        COLORREF c = !it.avail ? 0x767069 : i == g_sel ? 0xffffff : it.value == 2 ? 0x96e696 : 0xd7cdbe;
-        SetTextColor(dc, c);
-        TextOutA(dc, pad, ty + i * rowH, buf, (int)strlen(buf));
+        hud::Line(&c, pad + in, y + ty, buf, fh, !it.avail ? hud::kGone : i == g_sel ? hud::kBright : it.value == 2 ? hud::kTitle : hud::kText);
     }
-    if (foot[0]) { SetTextColor(dc, 0x96e696); TextOutA(dc, pad, ty + g_items.size() * rowH, foot, (int)strlen(foot)); }
-    GdiFlush();
-    g_px.resize(w * h);
-    const uint32_t a = 235;
-    for (int i = 0; i < w * h; i++) {
-        uint32_t p = bits[i];
-        uint32_t r = ((p >> 16) & 255) * a / 255, g = ((p >> 8) & 255) * a / 255, b = (p & 255) * a / 255;
-        g_px[i] = (a << 24) | (r << 16) | (g << 8) | b;
-    }
-    SelectObject(dc, oldB); DeleteObject(bmp);
-    SelectObject(dc, oldF); DeleteObject(font); DeleteDC(dc);
-    g_pw = w; g_ph = h;
+    if (foot[0]) hud::Line(&c, pad + in, y + rowH / 2 + ty, foot, fh, hud::kText);
+    g_px.resize(c.w * c.h); memcpy(g_px.p, c.px.p, (size_t)c.w * c.h * 4);
+    g_pw = c.w; g_ph = c.h;
     g_px0 = ow / 2 + 2 * fh;
-    g_py0 = (oh - h) / 2;
+    g_py0 = (oh - c.h) / 2;
     g_pxNew = true;
     g_shown = true;
 }
@@ -463,8 +425,9 @@ void FrameEnd(bool) {
         int vw, vh; be::GetVirtualMode(&vw, &vh);
         int ow, oh; be::GetOutputSize(&ow, &oh);
         int x, y; VirtToOut(vw / 2.0, vh / 2.0 + vh / 14.0, &x, &y);
-        int fh = oh / 36; if (fh < 14) fh = 14;
-        OverlayText(kToast[g_team], kTeamColor[g_team], fh, x, y, 1);
+        int fh = oh / 42; if (fh < 13) fh = 13;
+        char s[64]; TeamText(s, sizeof(s), g_team, "");
+        OverlayText(s, hud::Ref(hud::kTitle), fh, x, y, 1);
     }
 }
 

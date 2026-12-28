@@ -1,4 +1,4 @@
-SWAT 3 Direct3D 11 renderer 0.34.0
+SWAT 3 Direct3D 11 renderer 0.35.0
 ==================================
 New: MUZZLE FLASH (Options, GRAPHICS; ORIGINAL at first). SUBTLE, NORMAL or STRONG lets every shot light up
 the walls, floor and people around it for a moment, and your own hands with SHOW WEAPON on.

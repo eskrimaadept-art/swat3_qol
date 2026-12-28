@@ -15,6 +15,7 @@ static char g_prompt[64];
 static uintptr_t g_trace;          // the game's line-of-sight trace (0 = none)
 static uintptr_t g_secure = 0x5e5580, g_notify = 0x42f7e0;
 static bool g_on;
+bool g_preview;                    // test rig: show the prompt with nobody there
 
 static int CfgKey(const char* name) {
     char path[MAX_PATH]; _snprintf(path, MAX_PATH, "%sswat.cfg", g_dir); path[MAX_PATH - 1] = 0;
@@ -81,17 +82,19 @@ void Update() {
         }
         if (off < bestOff) { bestOff = off; pick = &v; }
     }
-    if (!pick || !g_player || !Readable(g_player, 0xdf4)) return;
-    if (!LineOfSight(g_player, pick->c)) return;
-    g_cand = pick->c;
+    if (!g_preview) {
+        if (!pick || !g_player || !Readable(g_player, 0xdf4)) return;
+        if (!LineOfSight(g_player, pick->c)) return;
+        g_cand = pick->c;
+    }
     int vw, vh; be::GetVirtualMode(&vw, &vh);
     int ow, oh; be::GetOutputSize(&ow, &oh);
     int x, y; VirtToOut(vw / 2.0, vh / 2.0 + vh / 9.0, &x, &y);
-    int fh = oh / 36; if (fh < 14) fh = 14;
+    int fh = oh / 42; if (fh < 13) fh = 13;
     char padPrompt[64];
     const char* padBtn = pad::InUse() ? pad::LabelFor("usegeneric") : nullptr;
-    if (padBtn) { _snprintf(padPrompt, sizeof(padPrompt), "[%s]  Restrain", padBtn); padPrompt[sizeof(padPrompt) - 1] = 0; }
-    OverlayText(padBtn ? padPrompt : g_prompt, 0xffffff, fh, x, y, 1);
+    if (padBtn) { _snprintf(padPrompt, sizeof(padPrompt), "\x01%s\x06Restrain", padBtn); padPrompt[sizeof(padPrompt) - 1] = 0; }
+    OverlayText(padBtn ? padPrompt : g_prompt, hud::Ref(hud::kText), fh, x, y, 1);
 }
 
 static void Restrain(uint8_t* t) {
@@ -137,7 +140,7 @@ void Init() {
     if (uint8_t* t = TestAddr("SWAT3D9_TEST_NOTIFY")) g_notify = (uintptr_t)t;
     if (g_on && !g_interact) { Log("quick restrain: the interact key (usegeneric) is not bound in swat.cfg - off"); g_on = false; }
     char kn[32];
-    _snprintf(g_prompt, sizeof(g_prompt), "[%s]  Restrain", KeyName(g_interact, kn, sizeof(kn)));
+    _snprintf(g_prompt, sizeof(g_prompt), "\x01%s\x06Restrain", KeyName(g_interact, kn, sizeof(kn)));
     g_prompt[sizeof(g_prompt) - 1] = 0;
     // the trace must be the routine this was made for (sub esp,0x88)
     g_trace = 0;
