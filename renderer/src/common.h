@@ -17,7 +17,7 @@
 #define DLL_EXPORT __declspec(dllexport)
 #endif
 
-#define SWAT3D11_VERSION "0.35.1"
+#define SWAT3D11_VERSION "0.35.2"
 
 // ---- settings ---------------------------------------------------------------------------------
 struct Config {

@@ -14,26 +14,32 @@ SamplerState g_lin : register(s0);
 float4 At(int2 p) { return g_t0.Load(int3(clamp(p, int2(0, 0), int2(g_a.xy) - 1), 0)); }
 float Luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 
-// Edge smoothing in the manner of FXAA: finds the direction of an edge from the brightness around
-// a pixel and blends along it.
-float4 PSFxaa(float4 sp : SV_Position) : SV_Target {
+// Edge smoothing. The slope of the brightness over the 3x3 pixels around says which way an edge runs; the
+// picture is averaged a little way along it, never across it. The clearer the edge, the more of that average
+// is used, and the result stays within the colours found around the pixel.
+float4 PSEdges(float4 sp : SV_Position) : SV_Target {
     int2 ip = int2(sp.xy);
     float4 m = At(ip);
-    float lm = Luma(m.rgb);
-    float nw = Luma(At(ip + int2(-1, -1)).rgb), ne = Luma(At(ip + int2(1, -1)).rgb);
-    float sw = Luma(At(ip + int2(-1, 1)).rgb), se = Luma(At(ip + int2(1, 1)).rgb);
-    float lo = min(lm, min(min(nw, ne), min(sw, se))), hi = max(lm, max(max(nw, ne), max(sw, se)));
-    if (hi - lo < max(0.035, hi * 0.11)) return m;
-    float2 dir = float2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
-    float red = max((nw + ne + sw + se) * 0.03125, 0.0078125);
-    float k = 1.0 / (min(abs(dir.x), abs(dir.y)) + red);
+    float3 lo = m.rgb, hi = m.rgb;
+    float2 slope = 0;
+    [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) {
+        float3 c = At(ip + int2(x, y)).rgb;
+        lo = min(lo, c); hi = max(hi, c);
+        slope += float2(x, y) * (Luma(c) / (1 + abs(x) + abs(y)));     // straight neighbours count more than corners
+    }
+    float steep = length(slope);
+    float much = smoothstep(0.04, 0.16, steep / (0.25 + Luma(hi)));
+    if (much <= 0) return m;
+    float2 along = float2(-slope.y, slope.x) / steep;
+    float slant = min(abs(along.x), abs(along.y));                  // nearly level edges have long steps: look further
+    float reach = lerp(3.0, 1.0, saturate(slant * 2.5));
     float2 px = 1.0 / g_a.xy;
-    dir = clamp(dir * k, -8.0, 8.0) * px;
-    float2 uv = sp.xy * px;
-    float3 a = 0.5 * (g_t0.SampleLevel(g_lin, uv + dir * (1.0 / 3.0 - 0.5), 0).rgb + g_t0.SampleLevel(g_lin, uv + dir * (2.0 / 3.0 - 0.5), 0).rgb);
-    float3 b = a * 0.5 + 0.25 * (g_t0.SampleLevel(g_lin, uv - dir * 0.5, 0).rgb + g_t0.SampleLevel(g_lin, uv + dir * 0.5, 0).rgb);
-    float lb = Luma(b);
-    return float4((lb < lo || lb > hi) ? a : b, m.a);
+    float3 sum = m.rgb * 2; float w = 2;
+    [unroll] for (int k = 1; k <= 3; k++) {
+        float2 o = along * (reach * k / 3.0) * px; float f = 1.5 - 0.35 * k;
+        sum += (g_t0.SampleLevel(g_lin, sp.xy * px + o, 0).rgb + g_t0.SampleLevel(g_lin, sp.xy * px - o, 0).rgb) * f; w += 2 * f;
+    }
+    return float4(lerp(m.rgb, clamp(sum / w, lo, hi), much), m.a);
 }
 
 // Sharpening that never goes beyond the brightness already around a pixel (no halos)
@@ -42,7 +48,7 @@ float4 PSSharpen(float4 sp : SV_Position) : SV_Target {
     float4 m = At(ip);
     float3 n = At(ip + int2(0, -1)).rgb, s = At(ip + int2(0, 1)).rgb, w = At(ip + int2(-1, 0)).rgb, e = At(ip + int2(1, 0)).rgb;
     float3 lo = min(m.rgb, min(min(n, s), min(w, e))), hi = max(m.rgb, max(max(n, s), max(w, e)));
-    float3 room = sqrt(saturate(min(lo, 1.0 - hi) / max(hi, 0.0001)));     // less where it is already near black or white
+    float3 room = smoothstep(0.0, 0.2, lo) * smoothstep(0.0, 0.2, 1.0 - hi) * (0.9 - 0.8 * smoothstep(0.1, 0.45, hi - lo));   // less near black or white and at strong edges
     float3 o = m.rgb + (m.rgb - (n + s + w + e) * 0.25) * room * g_a.z * 2.0;
     return float4(clamp(o, lo * 0.9, min(hi * 1.1, 1.0)), m.a);
 }

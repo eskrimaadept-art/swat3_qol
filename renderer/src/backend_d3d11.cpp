@@ -666,7 +666,7 @@ static bool LoadShaders() {
                 D3D11_BUFFER_DESC cbd = {32, D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
                 if (g_psAO && FAILED(g_dev->CreateBuffer(&cbd, nullptr, &g_aoCB))) g_psAO = nullptr;
                 // post effects
-                struct { const char* entry; ID3D11PixelShader** ps; } post[3] = {{"PSFxaa", &g_psFxaa}, {"PSSharpen", &g_psSharpen}, {"PSGrade", &g_psGrade}};
+                struct { const char* entry; ID3D11PixelShader** ps; } post[3] = {{"PSEdges", &g_psFxaa}, {"PSSharpen", &g_psSharpen}, {"PSGrade", &g_psGrade}};
                 for (auto& x : post) {
                     ID3DBlob *code = nullptr, *e2 = nullptr;
                     if (FAILED(compile(kPostSrc, sizeof(kPostSrc) - 1, "swat3d11_post", nullptr, nullptr, x.entry, "ps_4_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &e2)) ||

@@ -100,6 +100,7 @@ void Frame() {
         else if (!strncmp(l, "gore ", 5)) gore::Tune(l + 5);
         else if (!strncmp(l, "doll ", 5)) doll::Tune(l + 5);
         else if (!strncmp(l, "flare ", 6)) flare::Tune(l + 6);
+        else if (sscanf(l, "post %d %d", &x, &y) == 2) { g_cfg.fxaa = x; g_cfg.sharpen = y; }
         else if (!strncmp(l, "cuff ", 5)) qc::g_preview = atoi(l + 5) != 0;
         else if (!strncmp(l, "torch ", 6)) torch::g_on = atoi(l + 6);
         else if (!strncmp(l, "vmon ", 5)) vm::g_vm.on = atoi(l + 5);

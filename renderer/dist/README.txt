@@ -1,3 +1,7 @@
+SWAT 3 Direct3D 11 renderer 0.35.2
+==================================
+EDGE SMOOTHING and SHARPNESS rewritten to a design of our own. The settings stay where they were.
+
 SWAT 3 Direct3D 11 renderer 0.35.1
 ==================================
 New look: the command menu, the team notice, the restrain prompt and the names over officers now match the
