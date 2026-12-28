@@ -120,6 +120,16 @@ void FrameStart();
 void WorldDone();
 }
 
+// ---- muzzle flashes light the room (muzzle.cpp) ----------------------------------------------
+namespace flare {
+extern int g_strength;                   // per cent, 0 = the game's own small one
+void Init();
+void FrameStart();
+void WorldDone();
+float Mine();                            // brightness of the player's own flash right now
+void Tune(const char* s);                // test rig
+}
+
 // ---- controller (pad.cpp) ------------------------------------------------------------------
 struct PadConfig {
     int on = 1, speed = 100, speedV = 70, invert = 0, deadzone = 20, swapSticks = 0, run = 1, bind[16] = {};

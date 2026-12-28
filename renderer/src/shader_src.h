@@ -63,7 +63,7 @@ cbuffer Frame : register(b0) {
     float4 g_fogParams;  // start, end, density, alpha reference (0..1)
     float4 g_tfactor;
     int4   g_s0;         // stage 0: colour op, colour arg1, colour arg2, alpha op
-    int4   g_s0b;        //          alpha arg1, alpha arg2, texcoord index, unused
+    int4   g_s0b;        //          alpha arg1, alpha arg2, texcoord index, muzzle flashes
     int4   g_s1;         // stage 1, same layout
     int4   g_s1b;
     int4   g_misc;       // alpha test func (0 = off, else D3DCMP 1..8), fog mode (0 off, 1 vertex, 2 exp, 3 exp2, 4 linear), specular add,
@@ -72,6 +72,11 @@ cbuffer Frame : register(b0) {
     float4 g_l1;         //             direction, camera distance per unit of depth
     float4 g_l2;         //             screen centre, camera x and y per pixel and unit of depth
 };
+cbuffer Flash : register(b1) {
+    float4 g_f[4];       // muzzle flashes: position in camera space, brightness
+    float4 g_toWorld[3]; // camera -> world directions
+};
+Texture2D<float> g_reach : register(t2);   // how far each flash can shine
 Texture2D    g_t0 : register(t0);
 Texture2D    g_t1 : register(t1);
 SamplerState g_smp0 : register(s0);
@@ -149,12 +154,8 @@ float2 SharpUV(Texture2D t, float2 uv, float k) {
     return (fl + f) / size;
 }
 
-// Light of the flashlight on a surface seen at this pixel
-float3 Torch(float2 sp, float depth) {
-    float3 P = float3((sp.x - 0.5 - g_l2.x) * g_l2.z, (g_l2.y - sp.y + 0.5) * g_l2.w, g_l1.w) * depth;
-    float3 N = cross(ddx(P), ddy(P));
-    N = normalize(N + float3(0, 0, -1e-9));
-    if (dot(N, P) > 0) N = -N;
+// Light of the flashlight on a surface seen at this pixel: P where it is, N where it faces (camera space)
+float3 Torch(float3 P, float3 N) {
     float3 L = P - g_l0.xyz;
     float d = max(length(L), 1.0);
     L /= d;
@@ -167,9 +168,44 @@ float3 Torch(float2 sp, float depth) {
     return float3(1.0, 0.97, 0.88) * ((core + ring + spill) * fall * lit * g_l0.w);
 }
 
+// Does the light of flash i get as far as d in this direction (world)? Soft: the four nearest measured directions.
+float Reach(int i, float3 w, float d) {
+    w /= abs(w.x) + abs(w.y) + abs(w.z);
+    float2 o = w.xy;
+    if (w.z < 0) o = (1.0 - abs(w.yx)) * float2(w.x < 0 ? -1.0 : 1.0, w.y < 0 ? -1.0 : 1.0);
+    float2 t = clamp((o * 0.5 + 0.5) * 24.0 - 0.5, 0.0, 22.999);
+    int2 c = int2(t); float2 f = t - c; c.y += i * 24;
+    float4 r = float4(g_reach.Load(int3(c, 0)), g_reach.Load(int3(c + int2(1, 0), 0)), g_reach.Load(int3(c + int2(0, 1), 0)), g_reach.Load(int3(c + int2(1, 1), 0)));
+    r = step(d, r);
+    return lerp(lerp(r.x, r.y, f.x), lerp(r.z, r.w, f.x), f.y);
+}
+// Light of muzzle flashes
+float3 Flashes(float3 P, float3 N) {
+    float sum = 0;
+    [unroll] for (int i = 0; i < 4; i++) {
+        float3 L = P - g_f[i].xyz;
+        float d = max(length(L), 1.0);
+        L /= d;
+        float face = saturate(dot(N, -L) * 0.85 + 0.15);               // (the models are coarse)
+        float v = g_f[i].w * face / (1.0 + (d / 110.0) * (d / 110.0)) * (1.0 - smoothstep(380.0, 650.0, d));
+        [branch] if (v > 0.002) {
+            float3 w = float3(dot(g_toWorld[0].xyz, L), dot(g_toWorld[1].xyz, L), dot(g_toWorld[2].xyz, L));
+            sum += v * Reach(i, w, d - 5.0 - 0.15 * d / max(face, 0.15));     // (one measured direction covers a wide patch of a wall seen at an angle)
+        }
+    }
+    return float3(1.0, 0.80, 0.48) * sum;
+}
+
 PSOut PSMain(VSOut i) {
     float3 torch = 0;
-    if (g_l0.w > 0) torch = Torch(i.pos.xy, i.lin);
+    if (g_l0.w > 0 || g_s0b.w > 0) {
+        float3 P = float3((i.pos.x - 0.5 - g_l2.x) * g_l2.z, (g_l2.y - i.pos.y + 0.5) * g_l2.w, g_l1.w) * i.lin;
+        float3 N = cross(ddx(P), ddy(P));
+        N = normalize(N + float3(0, 0, -1e-9));
+        if (dot(N, P) > 0) N = -N;
+        if (g_l0.w > 0) torch = Torch(P, N);
+        if (g_s0b.w > 0) torch += Flashes(P, N);
+    }
     float2 c0 = i.uv0;
     if (g_s0b.z == 1) c0 = i.uv1;
     float2 c1 = i.uv1;
@@ -210,7 +246,7 @@ PSOut PSMain(VSOut i) {
     }
 
     if (g_misc.z != 0) cur.rgb = saturate(cur.rgb + spec.rgb);
-    if (g_l0.w > 0) { float3 b = saturate(t0.rgb * torch); cur.rgb = cur.rgb + b - cur.rgb * b; }
+    if (g_l0.w > 0 || g_s0b.w > 0) { float3 b = saturate(t0.rgb * torch); cur.rgb = cur.rgb + b - cur.rgb * b; }
 
     int fm = g_misc.y;
     if (fm != 0) {

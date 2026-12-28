@@ -99,6 +99,7 @@ void Frame() {
         else if (!strncmp(l, "loco ", 5)) loco::Tune(l + 5);
         else if (!strncmp(l, "gore ", 5)) gore::Tune(l + 5);
         else if (!strncmp(l, "doll ", 5)) doll::Tune(l + 5);
+        else if (!strncmp(l, "flare ", 6)) flare::Tune(l + 6);
         else if (!strncmp(l, "torch ", 6)) torch::g_on = atoi(l + 6);
         else if (!strncmp(l, "vmon ", 5)) vm::g_vm.on = atoi(l + 5);
         else if (!strncmp(l, "look", 4)) Look();

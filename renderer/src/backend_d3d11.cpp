@@ -250,6 +250,49 @@ static Smp StageSampler(const Stage& s) {
 // The game's 3D state as a pipeline
 static Spot g_spot; static bool g_spotOn;
 void SetSpot(const Spot* s) { LOCKED; g_spotOn = s != nullptr; if (s) g_spot = *s; }
+
+// Muzzle flashes: a constant buffer of their own, and how far each one can reach
+struct FlashCB { float f[FLASHES][4], toWorld[3][4]; };
+static ID3D11Buffer* g_flashCB; static ID3D11Texture2D* g_flashT; static ID3D11ShaderResourceView* g_flashSRV;
+static Flash g_flash[FLASHES]; static int g_flashes; static void (*g_flashFn)(FlashView*); static FlashView g_flashView; static FlashCB g_flashLast;
+static bool FlashReady() {
+    static bool tried;
+    if (tried || !g_dev || !g_compiled) return g_flashSRV != nullptr;
+    tried = true;
+    D3D11_BUFFER_DESC b = {sizeof(FlashCB), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+    D3D11_TEXTURE2D_DESC d = {}; d.Width = FLASH_MAP; d.Height = FLASH_MAP * FLASHES; d.MipLevels = d.ArraySize = 1; d.SampleDesc.Count = 1;
+    d.Format = DXGI_FORMAT_R32_FLOAT; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(g_dev->CreateBuffer(&b, nullptr, &g_flashCB)) || FAILED(g_dev->CreateTexture2D(&d, nullptr, &g_flashT)) ||
+        FAILED(g_dev->CreateShaderResourceView(g_flashT, nullptr, &g_flashSRV))) { Log("muzzle flash light: buffers failed - off"); g_flashSRV = nullptr; }
+    return g_flashSRV != nullptr;
+}
+void SetFlashes(const Flash* f, void (*view)(FlashView*)) {
+    LOCKED;
+    g_flashes = 0; g_flashFn = view;
+    if (!f || !view || !FlashReady()) return;
+    for (int i = 0; i < FLASHES; i++) if (f[i].power > 0.004f) { g_flash[i] = f[i]; g_flashes = i + 1; } else g_flash[i].power = 0;
+    memset(&g_flashView, 0, sizeof(g_flashView)); memset(&g_flashLast, 0, sizeof(g_flashLast));
+}
+void SetFlashMap(int i, const float* dist) {
+    LOCKED;
+    if (!FlashReady()) return;
+    D3D11_BOX box = {0, (UINT)(i * FLASH_MAP), 0, FLASH_MAP, (UINT)((i + 1) * FLASH_MAP), 1};
+    g_ctx->UpdateSubresource(g_flashT, 0, &box, dist, FLASH_MAP * 4, 0);
+}
+static void LightFlashes(CB& c) {
+    FlashView& v = g_flashView; g_flashFn(&v);
+    FlashCB b = {};
+    for (int i = 0; i < g_flashes; i++) {
+        const float* w = g_flash[i].at; b.f[i][3] = g_flash[i].power;
+        for (int j = 0; j < 3; j++) b.f[i][j] = v.cam[j][0] * w[0] + v.cam[j][1] * w[1] + v.cam[j][2] * w[2] + v.cam[j][3];
+    }
+    for (int j = 0; j < 3; j++) for (int k = 0; k < 3; k++) b.toWorld[k][j] = v.cam[j][k];
+    if (memcmp(&b, &g_flashLast, sizeof(b))) { g_ctx->UpdateSubresource(g_flashCB, 0, nullptr, &b, 0, 0); g_flashLast = b; }
+    g_ctx->PSSetConstantBuffers(1, 1, &g_flashCB); g_ctx->PSSetShaderResources(2, 1, &g_flashSRV);
+    c.s0b[3] = g_flashes;
+    c.l1[3] = v.px[2];
+    c.l2[0] = (float)(v.cx * g_scale); c.l2[1] = (float)(v.cy * g_scale); c.l2[2] = (float)(v.px[0] / g_scale); c.l2[3] = (float)(v.px[1] / g_scale);
+}
 static void GamePipe(Pipe& p) {
     const GameState& g = g_gs;
     memset(&p, 0, sizeof(p));
@@ -288,6 +331,7 @@ static void GamePipe(Pipe& p) {
         c.l1[0] = s.dir[0]; c.l1[1] = s.dir[1]; c.l1[2] = s.dir[2]; c.l1[3] = s.pz;
         c.l2[0] = (float)(s.cx * g_scale); c.l2[1] = (float)(s.cy * g_scale); c.l2[2] = (float)(s.px / g_scale); c.l2[3] = (float)(s.py / g_scale);
     }
+    if (g_flashes && p.zenable && p.zwrite && !p.blend && g.st[0].tex) LightFlashes(c);
     if (g.st[0].colorop == D3DTOP_DISABLE) c.s1[0] = D3DTOP_DISABLE;
     // alpha test; colour keying (texels with the key are not drawn) works like an alpha test
     int af = g.atest ? (int)g.afunc : 0; float ref = (g.aref & 255) / 255.f;

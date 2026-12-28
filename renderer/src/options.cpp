@@ -47,6 +47,7 @@ struct Option {
 
 static const Choice kOnOff[] = {{0, "OFF"}, {1, "ON"}};
 static const Choice kTorch[] = {{0, "ORIGINAL"}, {1, "REAL BEAM"}};
+static const Choice kFlash[] = {{0, "ORIGINAL"}, {50, "SUBTLE"}, {100, "NORMAL"}, {150, "STRONG"}};
 static const Choice kDisplay[] = {{0, "WINDOW"}, {1, "FULL SCREEN"}};
 static const Choice kLimit[] = {{0, "OFF"}, {30, "30"}, {60, "60"}, {75, "75"}, {90, "90"}, {100, "100"}, {120, "120"}, {144, "144"}, {165, "165"}, {240, "240"}};
 static const Choice kFov[] = {{0, "NORMAL"}, {80, "80"}, {85, "85"}, {90, "90"}, {95, "95"}, {100, "100"}, {105, "105"}, {110, "110"}, {115, "115"}, {120, "120"}};
@@ -87,6 +88,7 @@ static const Option kGraphics[] = {
     {"SMOOTH MENUS", &g_cfg.smoothUI, "Display", "SmoothUI", LIST(kOnOff), nullptr},
     {"SHOW WEAPON", &vm::g_vm.on, "Viewmodel", "Show", LIST(kOnOff), nullptr},
     {"FLASHLIGHT", &torch::g_on, "Flashlight", "RealBeam", LIST(kTorch), nullptr},
+    {"MUZZLE FLASH", &flare::g_strength, "MuzzleFlash", "Light", LIST(kFlash), nullptr},
 };
 static const Option kController[] = {
     {"CONTROLLER", &g_pad.on, nullptr, nullptr, LIST(kOnOff), pad::Save},
@@ -98,7 +100,7 @@ static const Option kController[] = {
     {"RUN AT FULL TILT", &g_pad.run, nullptr, nullptr, LIST(kOnOff), pad::Save},
 };
 enum { P_GRAPHICS, P_CONTROLLER, P_BUTTONS, P_COUNT, P_MISSIONS = P_COUNT };
-static const int kRows[P_COUNT] = {17, 7, 16};
+static const int kRows[P_COUNT] = {18, 7, 16};
 static const char* const kBack[P_COUNT] = {"swopt_graphics", "swopt_controller", "swopt_buttons"};   // background pictures
 
 static void ValueText(const Option& o, char* out, int n) {
@@ -125,7 +127,7 @@ static void Step(const Option& o, int d) {
 }
 
 // ---- drawing a page --------------------------------------------------------------------------
-static const int kRowY = 76, kRowH = 25;
+static const int kRowY = 70, kRowH = 24;
 static int g_page = -1;                        // open page
 static int g_id;                               // control names must be unique
 

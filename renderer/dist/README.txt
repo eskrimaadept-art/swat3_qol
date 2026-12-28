@@ -1,3 +1,13 @@
+SWAT 3 Direct3D 11 renderer 0.34.0
+==================================
+New: MUZZLE FLASH (Options, GRAPHICS; ORIGINAL at first). SUBTLE, NORMAL or STRONG lets every shot light up
+the walls, floor and people around it for a moment, and your own hands with SHOW WEAPON on.
+  - Whoever fires: you, your team or suspects. Silenced weapons give no light.
+  - Walls and closed doors stop the light, so a shot next door does not light up your room. People do not
+    cast shadows.
+  - Works with the flashlight's REAL BEAM, anti-aliasing and contact shadows.
+  - Automatic fire flickers. Leave it at ORIGINAL if flashing lights bother you.
+
 SWAT 3 Direct3D 11 renderer 0.33.0
 ==================================
 

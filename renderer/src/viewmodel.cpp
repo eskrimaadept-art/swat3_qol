@@ -355,6 +355,7 @@ void Draw() {
     if (g_drawn) return;
     g_drawn = true;
     torch::WorldDone();
+    flare::WorldDone();
     static uint8_t* lastMe; static uint8_t* lastItem; static Mat hold, cur; static bool have; static LONGLONG lastT; static V3 lastEye, lastF;
     static int lastShots; static float kick, kickV, tilt, stride, pace, moving, running, shortGun, sinceShot = 9, lagX, lagY, lagVX, lagVY, strafe, flash;
     if (!g_vm.on || g_rawVfov < 1.0f) { have = false; return; }
@@ -506,6 +507,7 @@ void Draw() {
     for (auto& s : ts) be::SetTextureStageState6(s[0], s[1], s[2]);
     be::SetTexture(1, nullptr, false);
     Light l = RoomLight(body, {eye.x, eye.y - 15, eye.z}, toCam);
+    if (float m = flare::Mine()) { l.ambient = l.ambient + V3{0.42f, 0.33f, 0.19f} * m; }       // the flash on our own hands
     bool arms[200] = {};
     for (int i = rig->foreL; i <= rig->lastR; i++) if (i <= rig->lastL || i >= rig->foreR) arms[i] = true;
     Bend bend[2] = {{rig->foreL, rig->handL, {-g_elbow[0], g_elbow[1], g_elbow[2]}}, {rig->foreR, rig->handR, {g_elbow[3], g_elbow[4], g_elbow[5]}}};

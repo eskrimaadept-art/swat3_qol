@@ -36,6 +36,12 @@ struct Spot {                                                 // a beam of light
     float pos[3], dir[3], power;
 };
 void SetSpot(const Spot* s);                                  // for solid 3D drawing from now on; nullptr = off
+// short lights that shine in every direction (muzzle flashes)
+enum { FLASHES = 4, FLASH_MAP = 24 };
+struct Flash { float at[3], power; };                         // in the world; 0 = off
+struct FlashView { float M[12], cam[3][4], cx, cy, px[3]; };  // the game's matrix; world -> camera; pixel + depth -> camera space
+void SetFlashes(const Flash* f, void (*view)(FlashView*));    // for solid 3D drawing from now on; view brings the camera up to date
+void SetFlashMap(int i, const float* dist);                   // how far flash i reaches in each direction, FLASH_MAP squared
 void Clear(uint32_t count, const D3DRECT* rects, uint32_t flags, uint32_t color, float z, uint32_t stencil);
 void BeginScene();
 void EndScene();

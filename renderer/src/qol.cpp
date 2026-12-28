@@ -287,6 +287,7 @@ static void OnPresent() {
     doll::Frame();
     vm::NewFrame();
     torch::FrameStart();
+    flare::FrameStart();
     rig::Frame();
     bool hud = g_hudFrame;
     g_hudFrame = false;
@@ -346,6 +347,7 @@ void QolInstall() {
     qc::Init();
     vm::Init();
     torch::Init();
+    flare::Init();
     loco::Init();
     gore::Init();
     doll::Init();
