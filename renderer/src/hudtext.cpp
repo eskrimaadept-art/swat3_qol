@@ -76,7 +76,7 @@ int Line(Canvas* c, int x, int y, const char* s, int fh, uint32_t rgb, uint32_t 
             c->Fill(x + d, y + d, x + w + d, y + h + d, 0x080a0e, 215);
             for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
                 uint32_t f = face[kind];
-                if (kind == 1 && n == 0 && how == kBothTeams && i >= w / 2) f = face[2];
+                if (kind == 3 && n == 0) f = kTitle;                              // the whole element: gold, as its name
                 int light = 100 + (j < d || i < d ? 22 : 0) - (j >= h - d || i >= w - d ? 24 : 0) - (j / d % 2 ? 7 : 0);   // edges, and the game's fine stripes
                 uint32_t o = 0;
                 for (int b = 0; b < 24; b += 8) { int v = (int)(f >> b & 255) * light / 100; o |= (uint32_t)(v > 255 ? 255 : v) << b; }

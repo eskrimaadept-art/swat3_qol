@@ -199,10 +199,9 @@ static Sprite* MakeSprite(const char* text, COLORREF color, int h, bool bold) {
         be::TexDestroy(slot->tex); slot->tex = nullptr;
     }
     const int m = h / 4 + 2;                       // room for the shadow
-    uint32_t rgb = GetRValue(color) << 16 | GetGValue(color) << 8 | GetBValue(color), how = text[0] == hud::kBothMark ? hud::kBothTeams : bold ? hud::kBold : 0;
-    const char* s = text[0] == hud::kBothMark ? text + 1 : text;
-    hud::Canvas c; c.Init(hud::Line(nullptr, 0, 0, s, h, rgb, how) + 2 * m, h * 5 / 4 + 2 * m);
-    hud::Line(&c, m, m, s, h, rgb, how);
+    uint32_t rgb = GetRValue(color) << 16 | GetGValue(color) << 8 | GetBValue(color), how = bold ? hud::kBold : 0;
+    hud::Canvas c; c.Init(hud::Line(nullptr, 0, 0, text, h, rgb, how) + 2 * m, h * 5 / 4 + 2 * m);
+    hud::Line(&c, m, m, text, h, rgb, how);
     be::Tex* t = be::TexCreate(c.w, c.h, false);
     if (!t) return nullptr;
     be::TexUpload(t, c.px.p, c.w * 4);

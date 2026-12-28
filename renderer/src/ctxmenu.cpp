@@ -16,8 +16,9 @@ static uintptr_t g_vtbl = kMenuVtbl;
 static const char* kTeamNames[3] = {"Element", "Red", "Blue"};
 static const char* kToast[3] = {"Element", "Red Team", "Blue Team"};
 // "Red Team" with its plate, in the look of the game's order list
+static char TeamPlate(int team) { return team == 2 ? hud::kBlue : team ? hud::kRed : hud::kAmber; }
 static void TeamText(char* out, int n, int team, const char* rest) {
-    _snprintf(out, n, "%s%c%c%s%s", team ? "" : "\x07", team == 2 ? hud::kBlue : hud::kRed, hud::kEnd, kToast[team], rest); out[n - 1] = 0;
+    _snprintf(out, n, "%c%c%s%s", TeamPlate(team), hud::kEnd, kToast[team], rest); out[n - 1] = 0;
 }
 
 struct Item {
@@ -309,9 +310,8 @@ static void DrawPopup() {
     int rowH = fh * 3 / 2, pad = fh * 2 / 3, in = g_teamMode ? fh * 2 / 3 : 0;      // lines under a title stand in a little, as in the game
     if (g_items.empty()) { Hide(); return; }
     char title[64], foot[64] = "", buf[96];
-    const uint32_t both = g_team ? 0 : hud::kBothTeams;
-    _snprintf(title, sizeof(title), "%c%c%s", g_team == 2 ? hud::kBlue : hud::kRed, hud::kEnd, kToast[g_team]);
-    int textW = g_teamMode ? hud::Line(nullptr, 0, 0, title, fh, 0, both) : 0;
+    _snprintf(title, sizeof(title), "%c%c%s", TeamPlate(g_team), hud::kEnd, kToast[g_team]);
+    int textW = g_teamMode ? hud::Line(nullptr, 0, 0, title, fh, 0) : 0;
     auto grow = [&](const char* s) { int w = in + hud::Line(nullptr, 0, 0, s, fh, 0); if (w > textW) textW = w; };
     for (auto& it : g_items) { Label(it, buf, sizeof(buf)); grow(buf); }
     if (Keepable()) {
@@ -323,7 +323,7 @@ static void DrawPopup() {
     hud::Canvas c; c.Init(textW + 3 * pad, rows * rowH + (foot[0] ? rowH * 3 / 2 : 0) + pad);
     c.Fill(0, 0, c.w, c.h, 0x06080c, 165, 105);                     // faint shade, so that it reads in front of lamps and white walls
     int y = pad / 2, ty = (rowH - fh) / 2;
-    if (g_teamMode) { hud::Line(&c, pad, y + ty, title, fh, hud::kTitle, both); y += rowH; }
+    if (g_teamMode) { hud::Line(&c, pad, y + ty, title, fh, hud::kTitle); y += rowH; }
     for (int i = 0; i < g_items.size(); i++, y += rowH) {
         const Item& it = g_items[i];
         if (i == g_sel) { c.Fill(0, y, c.w, y + rowH, 0x3a7cc8, 190, 70); c.Fill(0, y, fh / 6 + 1, y + rowH, hud::kTitle, 255); }

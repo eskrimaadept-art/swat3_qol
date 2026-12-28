@@ -32,8 +32,8 @@ uint8_t* QolRenderer();                             // the game's 3D view (camer
 // align: 0 = centre the text on x, bottom at y; 1 = centre on x and y
 // Text in the look of the game's order list (hudtext.cpp). A line may start with plates: kKey "F" kEnd "Restrain"
 namespace hud {
-enum : char { kKey = 1, kRed, kBlue, kAmber, kOff, kEnd, kBothMark };   // blue key, red team, blue team, amber, unavailable
-const uint32_t kText = 0x6ab0f8, kTitle = 0xf0aa40, kBright = 0xffffff, kGone = 0x7c7c80, kBothTeams = 1, kBold = 2;   // 0xrrggbb
+enum : char { kKey = 1, kRed, kBlue, kAmber, kOff, kEnd };   // blue key, red team, blue team, amber, unavailable
+const uint32_t kText = 0x6ab0f8, kTitle = 0xf0aa40, kBright = 0xffffff, kGone = 0x7c7c80, kBold = 1;   // 0xrrggbb
 struct Canvas {                                  // premultiplied picture
     Vec<uint32_t> px; int w, h;
     void Init(int w, int h);

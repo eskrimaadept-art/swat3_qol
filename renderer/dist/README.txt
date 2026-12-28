@@ -1,4 +1,4 @@
-SWAT 3 Direct3D 11 renderer 0.35.0
+SWAT 3 Direct3D 11 renderer 0.35.1
 ==================================
 New look: the command menu, the team notice, the restrain prompt and the names over officers now match the
 game's own order list: amber titles, blue lines and small blue key plates.
